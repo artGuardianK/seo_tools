@@ -11,6 +11,6 @@
 1. **Code → Download ZIP** (розпакувати) або `git clone https://github.com/artGuardianK/seo_tools.git`.
 2. Відкрити папку інструмента і виконати кроки з його README:
    - macOS: `bash install_mac.sh` → з'явиться «Перевірка папок.app»;
-   - Windows: `pip install -r requirements.txt`, потім `python start.pyw`.
+   - Windows: встановити Python 3.9+ (галочка «Add python.exe to PATH»), потім подвійний клік по `install_windows.bat` → ярлик «Перевірка папок» на робочому столі.
 
 Оновлення: `git pull` у папці репозиторію.

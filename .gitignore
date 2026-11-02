@@ -12,3 +12,5 @@ app.log
 build/
 dist/
 *.spec
+Thumbs.db
+desktop.ini
