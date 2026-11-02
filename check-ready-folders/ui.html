@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Перевірка папок</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#667085;--line:#e3e6eb;--acc:#2457d6;--acc-ink:#fff;
+--ok:#137a3f;--okbg:#dff5e7;--warn:#8a5a00;--warnbg:#fff1cc;--fail:#b42318;--failbg:#fde4e1}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2028;--ink:#e8eaee;--mut:#9aa3b2;--line:#2b313c;--acc:#6b93ff;--acc-ink:#0c1220;
+--ok:#6fd49a;--okbg:#17321f;--warn:#f0c45a;--warnbg:#3a2f12;--fail:#ff8f85;--failbg:#3d1a17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 2px}
+.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 14px;border:0;background:none;color:var(--mut);cursor:pointer;font:inherit;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
+input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+a.btn,button.btn{padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+a.btn:hover,button.btn:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.hint{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-align:left;color:var(--mut);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}
+tr.res{cursor:pointer}
+tr.res:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.OK{background:var(--okbg);color:var(--ok)}.WARN{background:var(--warnbg);color:var(--warn)}.FAIL{background:var(--failbg);color:var(--fail)}
+.chip{padding:4px 11px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.chip.on{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.det{background:var(--bg);padding:10px 12px;border-radius:8px;font-size:13px}
+.det code{font:12px ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.det ul{margin:4px 0 8px;padding-left:18px}
+.bar{height:6px;background:var(--line);border-radius:4px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.err{color:var(--fail)}
+.x{cursor:pointer;color:var(--mut);border:0;background:none;font-size:16px}
+details summary{cursor:pointer;color:var(--mut)}
+.nav{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.nav a{padding:8px 14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.nav a:hover{color:var(--ink)}
+.nav a.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
+</style>
+</head>
+<body>
+<main>
+<nav class="nav"><a href="/" class="on">Перевірка папок</a><a href="/sub">Підпапки</a><a href="/rank">Ранжування</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+<div class="row"><h1>Перевірка створення / зміни папки</h1></div>
+<p class="sub">Додайте сторінки в чергу (з таблиці або через форму) → натисніть «Перевірити». Перед запуском увімкніть корпоративний VPN.</p>
+
+<div class="card">
+  <div class="tabs">
+    <button class="tab on" data-t="xl">З таблиці xlsx</button>
+    <button class="tab" data-t="new">Нова задача</button>
+  </div>
+
+  <div id="t-xl">
+    <div class="grid">
+      <div><label>Файл чеклисту (.xlsx)</label><input type="file" id="file" accept=".xlsx"></div>
+      <div><label>№ задачі (через кому)</label><input id="f-task" placeholder="2878, 2877"></div>
+      <div><label>Домен (через кому)</label><input id="f-dom" placeholder="example.com"></div>
+      <div><label>Тип</label><select id="f-type"><option value="">Усі</option><option>створення папки</option><option>зміна папки</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="load">Додати в чергу</button><span class="hint" id="xl-info"></span></div>
+  </div>
+
+  <div id="t-new" hidden>
+    <div class="grid">
+      <div><label>Тип задачі</label><select id="n-type"><option>створення папки</option><option>зміна папки</option></select></div>
+      <div><label>Домен</label><input id="n-dom" placeholder="example-gb.com"></div>
+      <div id="n-old-w" hidden><label>Стара папка (напр. en-gb)</label><input id="n-old"></div>
+      <div><label>Нова папка</label><input id="n-folder" placeholder="brandname"></div>
+      <div><label>Гео-пресет</label><select id="n-geo"></select></div>
+      <div><label>hreflang 1 (→ корінь)</label><input id="n-lang"></div>
+      <div><label>hreflang 2 (→ нова папка)</label><input id="n-loc"></div>
+      <div><label>hreflang 3 (необов'язково)</label><input id="n-l3" value="x-default"></div>
+      <div><label>hreflang 3 веде на</label><select id="n-t3"><option value="root">корінь</option><option value="folder">нову папку</option></select></div>
+      <div><label>№ задачі (необов'язково)</label><input id="n-task"></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn" id="add-new">Додати в чергу</button>
+      <span class="hint">canonical = нова папка; сторінки: корінь та нова папка. Пресети — у файлі presets.json.</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row"><b>Черга</b> <span class="hint" id="q-count"></span><span class="sp"></span>
+    <button class="btn" id="q-clear">Очистити</button></div>
+  <div id="queue" style="max-height:220px;overflow:auto;margin-top:6px"></div>
+  <details style="margin-top:10px"><summary>Налаштування</summary>
+    <div class="grid" style="margin-top:8px">
+      <div><label>Старий URL (для «зміна папки»)</label><select id="o-old"><option value="info">Лише показати відповідь</option><option value="redirect">Має бути редірект (301/302…)</option><option value="gone">Має бути 404/410</option></select></div>
+      <div><label>Паралельних запитів</label><input id="o-workers" type="number" value="8" min="1" max="30"></div>
+      <div><label>Таймаут, с</label><input id="o-timeout" type="number" value="20" min="3"></div>
+      <div><label>User-Agent</label><select id="o-ua"><option value="Mozilla/5.0 (compatible; folder-check/1.0)">Звичайний</option><option value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36">Як браузер</option><option value="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">Googlebot</option></select></div>
+      <div><label>Перевіряти meta robots noindex</label><select id="o-robots"><option value="0">Ні</option><option value="1">Так</option></select></div>
+      <div><label>SSL-сертифікати</label><select id="o-ssl"><option value="1">Перевіряти</option><option value="0">Ігнорувати помилки</option></select></div>
+    </div></details>
+  <div class="row" style="margin-top:12px"><button class="btn pri" id="run" disabled>Перевірити</button>
+    <div style="flex:1;min-width:140px" id="prog" hidden><div class="bar"><i id="bar"></i></div><div class="hint" id="prog-t"></div></div></div>
+  <div class="err" id="err"></div>
+</div>
+
+<div class="card" id="res-card" hidden>
+  <div class="row"><b>Результат</b><span id="sum"></span><span class="sp"></span>
+    <button class="btn" id="rerun">Перевірити ще раз FAIL/WARN</button>
+    <a class="btn" id="dl" style="text-decoration:none;display:inline-block">Завантажити .xlsx</a></div>
+  <div class="row" style="margin:10px 0">
+    <button class="chip on" data-f="ALL">Усі</button><button class="chip" data-f="FAIL">FAIL</button>
+    <button class="chip" data-f="WARN">WARN</button><button class="chip" data-f="OK">OK</button>
+    <input id="search" placeholder="Пошук за доменом / URL…" style="max-width:260px;margin-left:auto"></div>
+  <table><thead><tr><th style="width:70px">Статус</th><th style="width:70px">Задача</th><th>Сторінка</th><th>Проблеми</th></tr></thead><tbody id="tbody"></tbody></table>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let queue=[],loaded=[],results=[],jobId=null,filter='ALL',presets={};
+
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
+  $('t-xl').hidden=b.dataset.t!=='xl';$('t-new').hidden=b.dataset.t!=='new';});
+
+fetch('/api/presets').then(r=>r.json()).then(p=>{presets=p;
+  $('n-geo').innerHTML='<option value="">— вручну —</option>'+Object.keys(p).map(k=>`<option>${esc(k)}</option>`).join('');
+  $('n-geo').onchange=()=>{const g=presets[$('n-geo').value];if(g){$('n-lang').value=g.lang;$('n-loc').value=g.locale}};});
+$('n-type').onchange=()=>$('n-old-w').hidden=$('n-type').value!=='зміна папки';
+
+function renderQueue(){
+  $('q-count').textContent=queue.length?`· ${queue.length} стор.`:'· порожньо';
+  $('run').disabled=!queue.length;
+  $('queue').innerHTML=queue.length?`<table><tbody>${queue.map((r,i)=>`<tr><td style="width:70px">${esc(r.task)}</td><td style="width:120px">${esc(r.type)}</td><td>${esc(r.target||r.page)}</td><td style="width:30px"><button class="x" onclick="queue.splice(${i},1);renderQueue()">×</button></td></tr>`).join('')}</tbody></table>`:'';
+}
+$('q-clear').onclick=()=>{queue=[];renderQueue()};
+
+async function post(url,body,raw){
+  const r=await fetch(url,{method:'POST',body:raw?body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;}
+
+$('file').onchange=async()=>{
+  const f=$('file').files[0];if(!f)return;$('xl-info').textContent='Читаю…';
+  try{loaded=(await post('/api/parse',await f.arrayBuffer(),true)).rows;
+    $('xl-info').textContent=`Прочитано рядків: ${loaded.length}`;}catch(e){$('xl-info').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+$('load').onclick=()=>{
+  const t=$('f-task').value.split(',').map(s=>s.trim()).filter(Boolean),d=$('f-dom').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean),ty=$('f-type').value;
+  const rows=loaded.filter(r=>(!t.length||t.includes(r.task))&&(!d.length||d.includes(r.domain.toLowerCase()))&&(!ty||r.type===ty));
+  queue=rows;renderQueue();$('xl-info').textContent=`У чергу додано: ${rows.length} із ${loaded.length}`;};
+$('add-new').onclick=async()=>{
+  $('err').textContent='';
+  const v={type:$('n-type').value,domain:$('n-dom').value,old_folder:$('n-old').value,folder:$('n-folder').value,
+    lang:$('n-lang').value,locale:$('n-loc').value,third_lang:$('n-l3').value,third_target:$('n-t3').value,task:$('n-task').value};
+  if(!v.domain.trim()||!v.folder.trim()||!v.lang.trim()||!v.locale.trim()){$('err').textContent='Заповніть домен, папку та hreflang 1–2';return}
+  try{const rows=(await post('/api/new',v)).rows;
+    queue=queue.concat(rows);renderQueue();}catch(e){$('err').textContent=e.message}};
+
+function opts(){return{old_url:$('o-old').value,workers:+$('o-workers').value||8,timeout:+$('o-timeout').value||20,
+  ua:$('o-ua').value,check_robots:$('o-robots').value==='1',verify:$('o-ssl').value==='1'}}
+
+async function run(rows){
+  $('err').textContent='';$('run').disabled=true;$('rerun').disabled=true;$('prog').hidden=false;$('bar').style.width='0';$('prog-t').textContent='Запуск…';
+  try{
+    jobId=(await post('/api/start',{rows,opts:opts()})).id;
+    for(;;){await new Promise(r=>setTimeout(r,500));
+      const j=await (await fetch('/api/job?id='+jobId)).json();
+      if(j.state==='error')throw new Error(j.error);
+      if(j.total){$('bar').style.width=(100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
+      if(j.state==='done'){results=j.results;break}}
+    $('prog').hidden=true;showResults();
+  }catch(e){$('err').textContent=e.message;$('prog').hidden=true}
+  $('run').disabled=!queue.length;$('rerun').disabled=false;}
+$('run').onclick=()=>run(queue);
+$('rerun').onclick=()=>{const rows=results.filter(x=>x.level!=='OK').map(x=>x.r);if(rows.length){queue=rows;renderQueue();run(rows)}};
+
+function showResults(){
+  $('res-card').hidden=false;$('dl').href='/api/report?id='+jobId;
+  const c={OK:0,WARN:0,FAIL:0};results.forEach(x=>c[x.level]++);
+  $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
+  $('rerun').disabled=!(c.WARN+c.FAIL);
+  if(c.FAIL&&filter==='ALL')filter='FAIL';
+  draw();$('res-card').scrollIntoView({behavior:'smooth'});}
+function draw(){
+  document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
+  const q=$('search').value.trim().toLowerCase();
+  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(!q||(x.r.domain+x.r.target).toLowerCase().includes(q)))
+   .map(({x,i})=>{const first=x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">—</span>';
+    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.r.task)}</td><td>${esc(x.r.target)}<div class="hint">${esc(x.r.type)}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')
+   ||'<tr><td colspan="4" class="hint">Нічого не знайдено</td></tr>';}
+function detail(x){
+  const alt=(x.r.alternates||[]).map(([l,u])=>`<li>${esc(l)} → <code>${esc(u)}</code></li>`).join('');
+  return `<div class="det">${x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе збігається з таблицею</b><br>'}
+   <b>Очікується</b><ul><li>HTTP 200</li><li>canonical → <code>${esc(x.r.canonical)}</code></li>${alt}</ul>
+   <b>Знайдено на сторінці</b><ul><li>HTTP ${esc(x.res.status??'—')}</li><li>canonical → <code>${esc(x.res.canonical||'—')}</code></li><li>hreflang: <code>${esc(x.res.hreflang||'—')}</code></li></ul>
+   ${x.res.old?`<b>Старий URL</b> <code>${esc(x.r.page)}</code> → ${esc(x.res.old)}`:''}</div>`;}
+function tog(i){const e=$('d'+i);e.hidden=!e.hidden}
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
+$('search').oninput=draw;
+renderQueue();
+</script>
+<script>
+async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
+  try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
+  document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+</script>
+</body>
+</html>

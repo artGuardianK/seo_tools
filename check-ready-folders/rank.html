@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ранжування підпапок</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#667085;--line:#e3e6eb;--acc:#2457d6;--acc-ink:#fff;
+--ok:#137a3f;--okbg:#dff5e7;--warn:#8a5a00;--warnbg:#fff1cc;--fail:#b42318;--failbg:#fde4e1}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2028;--ink:#e8eaee;--mut:#9aa3b2;--line:#2b313c;--acc:#6b93ff;--acc-ink:#0c1220;
+--ok:#6fd49a;--okbg:#17321f;--warn:#f0c45a;--warnbg:#3a2f12;--fail:#ff8f85;--failbg:#3d1a17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 2px}
+h2{font-size:15px;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 18px;max-width:80ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.nav{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.nav a{padding:8px 14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.nav a:hover{color:var(--ink)}
+.nav a.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+a.btn,button.btn{padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit;text-decoration:none;display:inline-block}
+a.btn:hover,button.btn:hover{border-color:var(--acc)}
+a.pri,button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+a.bm{padding:10px 18px;border-radius:9px;background:var(--acc);color:var(--acc-ink);font-weight:700;text-decoration:none;cursor:grab;border:2px dashed color-mix(in srgb,var(--acc-ink) 55%,transparent);outline:2px solid var(--acc);outline-offset:2px;user-select:none}
+a.bm.off{opacity:.4;pointer-events:none}
+.hint{color:var(--mut);font-size:12px}
+ol,ul{margin:6px 0 0;padding-left:20px}
+li{margin:4px 0}
+code{font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;word-break:break-all}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-align:left;color:var(--mut);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.OK{background:var(--okbg);color:var(--ok)}.WARN{background:var(--warnbg);color:var(--warn)}.FAIL{background:var(--failbg);color:var(--fail)}
+.note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 12px;margin-top:10px}
+details summary{cursor:pointer;color:var(--mut);margin-top:10px}
+.err{color:var(--fail)}
+</style>
+</head>
+<body>
+<main>
+<nav class="nav"><a href="/">Перевірка папок</a><a href="/sub">Підпапки</a><a href="/rank" class="on">Ранжування</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+
+<h1>Перевірка ранжування підпапок</h1>
+<p class="sub">Чи є підпапка в індексі Google і на якій позиції вона у видачі. Позиції перевіряє не ця програма, а закладка <b>Rank Checker</b> у браузері: Google віддає видачу лише на власному домені, тому запускати перевірку треба з вкладки google.com. Ця сторінка — встановлення закладки та довідка.</p>
+<div class="card">
+  <h2>Як це працює</h2>
+  <ol>
+    <li><b>Вкладка <a href="/sub">«Підпапки»</a></b> (ця програма) лише збирає дані: знаходить підпапки, перевіряє, чи вони відкриваються, і бере бренд із title сторінки. У Google вона нічого не шукає й позицій не знає. Кнопка «Скопіювати для Rank Checker» копіює готові рядки.</li>
+    <li><b>Закладка Rank Checker</b> на google.com робить пошукові запити, шукає підпапку у видачі й показує результат у своїй панелі. Звідти його можна скопіювати або завантажити CSV.</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>1. Встановіть закладку (один раз)</h2>
+  <div class="row">
+    <a id="bm" class="bm off" href="#" draggable="true" title="Перетягніть на панель закладок">🔎 Rank Checker</a>
+    <button class="btn" id="copy" disabled>Скопіювати код закладки</button>
+    <span class="hint" id="info">Завантажую…</span>
+  </div>
+  <ol>
+    <li>Покажіть панель закладок (<code>⌘⇧B</code> у Chrome та Safari) і <b>перетягніть синю кнопку</b> «Rank Checker» на неї. Клікати по кнопці тут не потрібно.</li>
+    <li>Якщо перетягнути не виходить: додайте будь-яку закладку (<code>⌘D</code>), відредагуйте її та в поле URL вставте скопійований код (він починається з <code>javascript:</code>).</li>
+  </ol>
+  <details><summary>Safari: як відредагувати закладку</summary>
+    <ol><li>Додайте закладку в «Вибране» (<code>⌘D</code>).</li>
+    <li>Відкрийте «Закладки» → «Редагувати закладки», правою кнопкою на новій закладці → «Редагувати адресу».</li>
+    <li>Замініть адресу скопійованим кодом.</li></ol></details>
+</div>
+
+<div class="card">
+  <h2>2. Запуск</h2>
+  <div class="row"><a class="btn pri" href="https://www.google.com/ncr" target="_blank" rel="noopener">Відкрити Google</a>
+    <span class="hint">Якщо потрібен VPN — увімкніть його до відкриття.</span></div>
+  <ol>
+    <li>У новій вкладці google.com натисніть закладку «Rank Checker» — з'явиться панель. Повторне натискання закриває її.</li>
+    <li>Оберіть режим, вставте рядки (по одному на рядок) і натисніть «Старт». Найкраще брати рядки з вкладки <a href="/sub">«Підпапки»</a> кнопкою «Скопіювати для Rank Checker»: там уже є ключі з брендом із title сайту.</li>
+    <li>Якщо Google попросить капчу, пройдіть її прямо в панелі: перевірка продовжиться сама.</li>
+    <li>Результат можна відфільтрувати, скопіювати таблицею або завантажити CSV.</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>Режими закладки та формат рядків</h2>
+  <table>
+    <thead><tr><th style="width:190px">Режим</th><th>Що вставляти в панель закладки</th><th>Що закладка показує в результатах</th></tr></thead>
+    <tbody>
+      <tr><td><b>Індекс (site:)</b></td>
+          <td><code>домен/підпапка</code><br><span class="hint">напр. <code>44-aces-gb.com/en-gb</code></span></td>
+          <td><span class="badge OK">В індексі</span> <span class="badge FAIL">Немає</span><br><span class="hint">запит <code>site:домен/підпапка</code></span></td></tr>
+      <tr><td><b>Позиція за запитом</b></td>
+          <td><code>домен/підпапка</code> або <code>домен/підпапка;ключ</code>, кілька ключів через <code>|</code>: <code>домен/підпапка;44 Aces casino|44 Aces</code></td>
+          <td><span class="badge OK">#N</span> підпапка на позиції N<br><span class="badge WARN">лише домен #N</span> у видачі є головна, а підпапки немає<br><span class="badge FAIL">Немає в топ-N</span></td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><b>Ключі з вкладки «Підпапки» (рекомендовано).</b> Під час перевірки підпапки програма відкриває її сторінку й бере бренд із <b>title</b> у тому написанні, як на сайті; якщо в title бренду немає — з H1, далі з <code>og:site_name</code>, і лише в крайньому разі з домену. Кнопка «Скопіювати для Rank Checker» дає готові рядки з двома запитами «бренд casino» і «бренд»:<br><code>betninja1-es.com/es-es;Betninja casino|Betninja</code><br><span class="hint">Звідки взято бренд (title, h1, домен), видно в деталях рядка на вкладці «Підпапки» та в xlsx.</span></li>
+    <li><b>Рядок без ключа</b> (<code>домен/підпапка</code>): закладка не може відкрити сам сайт, тому вгадує бренд лише з домену. Вона відкидає країну, слово casino, службові слова (play, online…) і номер дзеркала: <code>potterslots-play.com</code> → <code>potterslots</code>, <code>betninja1-es.com</code> → <code>betninja</code>. Запити ті самі, «бренд casino» і «бренд» (другий вимикається галочкою в панелі). Це менш точно, ніж ключі з title.</li>
+    <li><b>Свій ключ</b>: після <code>;</code>, кілька ключів через <code>|</code>. Тоді шукаються лише вони.</li>
+      <li><b>Країна (gl)</b> береться з підпапки (<code>en-gb</code> → <code>gb</code>, <code>es1</code> → <code>es</code>, <code>el</code> → <code>gr</code>), інакше з домену (<code>.gr</code>, <code>-es</code>), інакше <code>us</code>. <b>Мова (hl)</b> — мова цієї країни: <code>gr</code> → <code>el</code>, <code>es</code> → <code>es</code>, <code>gb</code> → <code>en</code>. Поля «Країна» та «Мова» в панелі, якщо їх заповнити, діють на всі рядки.</li>
+    <li>Сторінок видачі за замовчуванням 2 (топ-20), максимум 10: змінюється полем «Стор.» у панелі.</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2>Обмеження</h2>
+  <ul>
+    <li>Позиція — це видача з однієї точки без входу в акаунт. Вона залежить від країни, пристрою та персоналізації, тож це швидка перевірка, а не дані для звіту: для звіту краще Search Console чи Ahrefs.</li>
+    <li>Чим більше запитів і потоків, тим вища ймовірність капчі. Для великих списків зменшіть кількість потоків.</li>
+    <li>Скрипт розбирає розмітку видачі Google. Якщо Google її змінить, позиції можуть зсунутись — тоді код закладки треба оновити.</li>
+  </ul>
+  <div class="note">Код закладки лежить у файлі <code>rank-bookmarklet.txt</code> поруч з програмою, а читабельна версія — у <code>rank-checker.src.js</code>. Після заміни файлу перезавантажте цю сторінку та перевстановіть закладку.</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let code='';
+fetch('/rank/bookmarklet.txt').then(r=>{if(!r.ok)throw new Error(r.status);return r.text()}).then(t=>{
+  code=t.trim();
+  if(!/^javascript:/.test(code))throw new Error('файл не схожий на закладку');
+  $('bm').href=code;$('bm').classList.remove('off');$('copy').disabled=false;
+  $('info').textContent=`Код завантажено (${Math.round(code.length/1000)} тис. символів)`;
+}).catch(e=>{$('info').innerHTML='<span class="err">Не вдалося завантажити rank-bookmarklet.txt: '+String(e.message||e)+'</span>'});
+$('bm').addEventListener('click',e=>{e.preventDefault();$('info').textContent='Не клікайте: перетягніть цю кнопку на панель закладок.'});
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(code)}
+  catch(e){const ta=document.createElement('textarea');ta.value=code;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+  $('info').textContent='Скопійовано: вставте в поле URL закладки';
+};
+</script>
+<script>
+async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
+  try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
+  document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+</script>
+</body>
+</html>

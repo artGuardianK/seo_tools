@@ -1,0 +1,14 @@
+# локальне середовище та службові файли
+.venv/
+__pycache__/
+*.pyc
+*.app/
+_before_*/
+app.log
+.DS_Store
+# звіти та вхідні таблиці
+*.xlsx
+*.csv
+build/
+dist/
+*.spec

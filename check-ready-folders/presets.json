@@ -1,0 +1,13 @@
+{
+  "GB (en / en-GB)": {"lang": "en", "locale": "en-GB"},
+  "AU (en / en-AU)": {"lang": "en", "locale": "en-AU"},
+  "CA (en / en-CA)": {"lang": "en", "locale": "en-CA"},
+  "DE (de / de-DE)": {"lang": "de", "locale": "de-DE"},
+  "AT (de / de-AT)": {"lang": "de", "locale": "de-AT"},
+  "GR (el / el-GR)": {"lang": "el", "locale": "el-GR"},
+  "IT (it / it-IT)": {"lang": "it", "locale": "it-IT"},
+  "CZ (cs / cs-CZ)": {"lang": "cs", "locale": "cs-CZ"},
+  "HU (hu / hu-HU)": {"lang": "hu", "locale": "hu-HU"},
+  "HR (hr / hr-HR)": {"lang": "hr", "locale": "hr-HR"},
+  "PT (pt / pt-PT)": {"lang": "pt", "locale": "pt-PT"}
+}

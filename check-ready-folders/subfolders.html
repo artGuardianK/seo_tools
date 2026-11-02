@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Підпапки</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#667085;--line:#e3e6eb;--acc:#2457d6;--acc-ink:#fff;
+--ok:#137a3f;--okbg:#dff5e7;--warn:#8a5a00;--warnbg:#fff1cc;--fail:#b42318;--failbg:#fde4e1}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2028;--ink:#e8eaee;--mut:#9aa3b2;--line:#2b313c;--acc:#6b93ff;--acc-ink:#0c1220;
+--ok:#6fd49a;--okbg:#17321f;--warn:#f0c45a;--warnbg:#3a2f12;--fail:#ff8f85;--failbg:#3d1a17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 2px}
+.sub{color:var(--mut);margin:0 0 18px;max-width:90ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.nav{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.nav a{padding:8px 14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.nav a:hover{color:var(--ink)}
+.nav a.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
+input,select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{min-height:170px;resize:vertical;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+a.btn,button.btn{padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit;text-decoration:none;display:inline-block}
+a.btn:hover,button.btn:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.hint{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-align:left;color:var(--mut);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;word-break:break-word}
+tr.res{cursor:pointer}
+tr.res:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.OK{background:var(--okbg);color:var(--ok)}.WARN{background:var(--warnbg);color:var(--warn)}.FAIL{background:var(--failbg);color:var(--fail)}
+.chip{padding:4px 11px;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--ink);cursor:pointer;font:inherit}
+.chip.on{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.tag{display:inline-block;padding:1px 8px;margin:1px 2px 1px 0;border:1px solid var(--line);border-radius:99px;font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--bg)}
+.det{background:var(--bg);padding:10px 12px;border-radius:8px;font-size:13px}
+.det code{font:12px ui-monospace,Menlo,Consolas,monospace;word-break:break-all}
+.det ul{margin:4px 0 8px;padding-left:18px}
+.bar{height:6px;background:var(--line);border-radius:4px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--acc);width:0;transition:width .2s}
+.err{color:var(--fail)}
+details summary{cursor:pointer;color:var(--mut)}
+#pv{margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+<nav class="nav"><a href="/">Перевірка папок</a><a href="/sub" class="on">Підпапки</a><a href="/rank">Ранжування</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+
+<h1>Перевірка підпапок</h1>
+<p class="sub">Закиньте всі сторінки домену (або кількох доменів разом, наприклад експорт з краулера чи sitemap): скрипт залишить лише сторінки в підпапках (<code>en-gb</code>, <code>de-de</code>, <code>gr</code>…), відкине решту та перевірить кожну підпапку. Якщо вказати лише домен без шляху — підпапки скрипт знайде сам (hreflang, посилання головної, sitemap). Перед запуском увімкніть VPN, якщо він потрібен.</p>
+
+<div class="card">
+  <label for="txt">Сторінки або домени (по одному в рядку, можна через пробіл чи кому)</label>
+  <textarea id="txt" spellcheck="false" placeholder="https://44-aces-gb.com/&#10;https://44-aces-gb.com/en-gb/&#10;https://44-aces-gb.com/en-gb/bonus/&#10;https://44-aces-gb.com/about/&#10;piperspin-gr.com"></textarea>
+  <div class="grid">
+    <div><label>Підпапки (необов'язково, через кому)</label><input id="folders" placeholder="en-gb, de-de — порожньо: мова/гео (en-gb, es1) і назва бренду з домену"></div>
+    <div><label>Додаткові підпапки для пошуку на сайті (для доменів без шляху)</label><input id="extra" placeholder="напр. promo, vip"></div>
+  </div>
+  <details style="margin-top:10px"><summary>Налаштування</summary>
+    <div class="grid">
+      <div><label>Паралельних запитів</label><input id="o-workers" type="number" value="6" min="1" max="20"></div>
+      <div><label>Таймаут, с</label><input id="o-timeout" type="number" value="20" min="3"></div>
+      <div><label>User-Agent</label><select id="o-ua"><option value="Mozilla/5.0 (compatible; folder-check/1.0)">Звичайний</option><option value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36">Як браузер</option><option value="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">Googlebot</option></select></div>
+      <div><label>SSL-сертифікати</label><select id="o-ssl"><option value="1">Перевіряти</option><option value="0">Ігнорувати помилки</option></select></div>
+    </div></details>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="o-probe"> Шукати копії головної серед інших розділів <span class="hint">(на випадок нестандартної назви підпапки: кожен розділ зі списку, що не схожий на мову чи бренд, перевіряється, лишаються лише копії головної)</span></label>
+  <div class="row" style="margin-top:12px">
+    <button class="btn" id="preview">Показати, що залишиться</button>
+    <button class="btn pri" id="run">Перевірити</button>
+    <div style="flex:1;min-width:140px" id="prog" hidden><div class="bar"><i id="bar"></i></div><div class="hint" id="prog-t"></div></div>
+  </div>
+  <div class="err" id="err"></div>
+  <div id="pv"></div>
+</div>
+
+<div class="card" id="res-card" hidden>
+  <div class="row"><b>Результат</b><span id="sum"></span><span class="sp"></span>
+    <button class="btn" id="copy">Скопіювати для Rank Checker</button>
+    <a class="btn" href="/rank">Ранжування →</a>
+    <a class="btn" id="dl">Завантажити .xlsx</a></div>
+  <div class="row" style="margin:10px 0">
+    <button class="chip on" data-f="ALL">Усі</button><button class="chip" data-f="FAIL">FAIL</button>
+    <button class="chip" data-f="WARN">WARN</button><button class="chip" data-f="OK">OK</button>
+    <input id="search" placeholder="Пошук за доменом / підпапкою…" style="max-width:260px;margin-left:auto"></div>
+  <table><thead><tr><th style="width:70px">Статус</th><th style="width:300px">Підпапка</th><th>Проблеми</th></tr></thead><tbody id="tbody"></tbody></table>
+  <p class="hint" id="copy-info" style="margin:10px 0 0"></p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let results=[],jobId=null,filter='ALL';
+
+async function post(url,body){
+  const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+function payload(){return{text:$('txt').value,folders:$('folders').value,extra:$('extra').value,
+  opts:{workers:+$('o-workers').value||6,timeout:+$('o-timeout').value||20,ua:$('o-ua').value,verify:$('o-ssl').value==='1',probe:$('o-probe').checked}}}
+
+function renderPreview(p){
+  const t=p.totals;
+  let h=`<div class="hint">Доменів: <b>${t.hosts}</b> · підпапок до перевірки: <b>${t.folders}</b> (сторінок у них: ${t.kept}) · відфільтровано сторінок: <b>${t.dropped}</b>`
+    +(t.bare?` · доменів без шляху (підпапки шукатимемо на сайті): <b>${t.bare}</b>`:'')
+    +(t.invalid?` · пропущено рядків, що не схожі на URL: ${t.invalid}`:'')+`</div>`;
+  const rows=p.hosts.map(x=>`<tr><td>${esc(x.host)}</td><td>${x.folders.length?x.folders.map(f=>`<span class="tag">${esc(f.folder)} <span class="hint">${f.pages}${f.why?` · ${esc(f.why)}`:''}</span></span>`).join(' '):'<span class="hint">підпапок у списку немає</span>'}</td><td class="hint">${x.dropped}</td></tr>`)
+    .concat(p.bare.map(h=>`<tr><td>${esc(h)}</td><td><span class="hint">лише домен — підпапки шукатимемо на сайті</span></td><td class="hint">—</td></tr>`));
+  $('pv').innerHTML=h+(rows.length?`<table style="margin-top:8px"><thead><tr><th>Домен</th><th>Підпапки (сторінок у списку)</th><th style="width:110px">Відкинуто</th></tr></thead><tbody>${rows.join('')}</tbody></table>`:'');}
+
+$('preview').onclick=async()=>{$('err').textContent='';
+  try{renderPreview(await post('/api/sub/preview',payload()))}catch(e){$('err').textContent=e.message}};
+
+$('run').onclick=async()=>{
+  $('err').textContent='';$('run').disabled=$('preview').disabled=true;$('prog').hidden=false;$('bar').style.width='0';$('prog-t').textContent='Запуск…';
+  try{
+    const pl=payload();renderPreview(await post('/api/sub/preview',pl));
+    jobId=(await post('/api/sub/start',pl)).id;
+    for(;;){await new Promise(r=>setTimeout(r,600));
+      const j=await (await fetch('/api/sub/job?id='+jobId)).json();
+      if(j.state==='error')throw new Error(j.error);
+      if(j.total){$('bar').style.width=Math.min(100,100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
+      if(j.state==='done'){results=j.results;break}}
+    showResults();
+  }catch(e){$('err').textContent=e.message}
+  $('prog').hidden=true;$('run').disabled=$('preview').disabled=false};
+
+function showResults(){
+  $('res-card').hidden=false;$('dl').href='/api/sub/report?id='+jobId;$('copy-info').textContent='';
+  const c={OK:0,WARN:0,FAIL:0};results.forEach(x=>c[x.level]++);
+  $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
+  $('copy').disabled=!results.some(x=>x.exists);
+  if(c.FAIL&&filter==='ALL')filter='FAIL';
+  draw();$('res-card').scrollIntoView({behavior:'smooth'});}
+
+function draw(){
+  document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
+  const q=$('search').value.trim().toLowerCase();
+  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(!q||(x.domain+'/'+x.folder).toLowerCase().includes(q)))
+   .map(({x,i})=>{
+    const first=x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
+    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.domain)}${x.folder?'/<b>'+esc(x.folder)+'</b>':''}<div class="hint">${esc(x.source)}${x.kind?` · ${esc(x.kind)}`:''}${x.pages?` · сторінок у списку: ${x.pages}`:''}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="2">${detail(x)}</td></tr>`}).join('')
+   ||'<tr><td colspan="3" class="hint">Нічого не знайдено</td></tr>';}
+
+function detail(x){
+  const iss=x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе гаразд</b><br>';
+  if(!x.url)return `<div class="det">${iss}</div>`;
+  return `<div class="det">${iss}<b>Сторінка</b><ul>
+   <li><a href="${esc(x.url)}" target="_blank" rel="noopener"><code>${esc(x.url)}</code></a></li>
+   <li>HTTP ${esc(x.status??'—')}${x.final_url&&x.final_url!==x.url?` → <code>${esc(x.final_url)}</code>`:''}</li>
+   ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li>`:''}</ul></div>`;}
+function tog(i){const e=$('d'+i);e.hidden=!e.hidden}
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
+$('search').oninput=draw;
+
+$('copy').onclick=async()=>{
+  const t=results.filter(x=>x.exists).map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
+  try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
+  $('copy-info').textContent=`Скопійовано ${t.split('\n').length} підпапок з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;};
+</script>
+<script>
+async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
+  try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
+  document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+</script>
+</body>
+</html>

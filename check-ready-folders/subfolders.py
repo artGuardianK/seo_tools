@@ -1,0 +1,735 @@
+# -*- coding: utf-8 -*-
+"""
+Перевірка підпапок (копій головної під мовою/гео, напр. https://домен/en-gb/).
+
+Вхід — довільний список сторінок (усі сторінки домену, кілька доменів разом).
+  * сторінки в підпапках залишаються, решта відкидається;
+  * домен без шляху (або лише з головною) -> підпапки шукаються на сайті
+    (hreflang, посилання головної, sitemap, типові варіанти);
+  * для кожної підпапки перевіряється її коренева сторінка: статус, редірект,
+    noindex, robots.txt, canonical, hreflang, sitemap, посилання з головної, дубль.
+
+Лише стандартна бібліотека + requests (openpyxl — для xlsx-звіту).
+Сумісно з Python 3.8+.
+"""
+import difflib
+import re
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
+from urllib.robotparser import RobotFileParser
+
+import requests
+
+COPY_SIM = 0.80          # від цього порогу текст підпапки вважаємо копією головної
+SM_FILES_LIMIT = 15      # скільки sitemap-файлів читати на домен
+SM_LOCS_LIMIT = 5000     # скільки <loc> брати з одного файлу
+BUILTIN_GUESSES = ["en", "de", "el", "gr", "hr", "hu", "it", "pl", "cs", "pt", "es", "fr"]
+DEFAULT_OPTS = {
+    "workers": 6, "timeout": 20, "verify": True, "scheme": "https",
+    "ua": "Mozilla/5.0 (compatible; folder-check/1.0)", "probe": False,
+}
+PROBE_LIMIT = 12         # скільки «невідомих» перших сегментів на домен перевіряти в режимі probe
+
+_FOLDER_RE = re.compile(r"^[a-z]{2}([-_]([a-z]{2}|[a-z]{4}))?$")
+_LANGNUM_RE = re.compile(r"^[a-z]{2}\d{1,2}$")            # es1, de2
+_HOST_RE = re.compile(r"^[\w.-]+(:\d+)?$", re.UNICODE)
+_NOISE = ("casinos", "casino", "kasino", "kaszino", "cazino")
+_SLD = {"co", "com", "org", "net", "gov", "edu", "ac"}
+_COUNTRY_WORDS = {
+    "uk", "gb", "england", "britain", "greece", "hellas", "croatia", "hungary", "poland", "romania",
+    "serbia", "czech", "czechia", "slovakia", "bulgaria", "germany", "austria", "italy", "spain",
+    "portugal", "france", "ireland", "canada", "australia", "newzealand", "sweden", "norway",
+    "finland", "denmark", "netherlands", "belgium", "swiss", "switzerland", "turkey", "brazil",
+    "aussie", "aussies", "oz", "kiwi", "espana", "italia", "deutschland", "polska", "magyar", "hrvatska",
+    "ellada", "cesko", "brasil", "mexico", "chile", "peru", "argentina", "suomi", "sverige", "norge",
+    "danmark", "nederland", "belgie", "schweiz", "osterreich", "eire", "irish", "british", "india",
+}
+# код країни з домену -> типові підпапки (мова-країна, мова)
+GEO_LOCALES = {
+    "gb": ["en-gb", "en"], "uk": ["en-gb", "en"], "en": ["en"], "us": ["en-us", "en"],
+    "es": ["es-es", "es"], "gr": ["el-gr", "gr", "el"], "el": ["el-gr", "el"], "hr": ["hr-hr", "hr"],
+    "hu": ["hu-hu", "hu"], "de": ["de-de", "de"], "at": ["de-at", "de"], "ch": ["de-ch", "de"],
+    "it": ["it-it", "it"], "cz": ["cs-cz", "cs"], "pt": ["pt-pt", "pt"], "br": ["pt-br", "pt"],
+    "au": ["en-au", "en"], "ca": ["en-ca", "en"], "ie": ["en-ie", "en"], "nz": ["en-nz", "en"],
+    "pl": ["pl-pl", "pl"], "ro": ["ro-ro", "ro"], "fr": ["fr-fr", "fr"], "rs": ["sr-rs", "sr"],
+    "sk": ["sk-sk", "sk"], "bg": ["bg-bg", "bg"], "se": ["sv-se", "sv"], "no": ["nb-no", "no"],
+    "fi": ["fi-fi", "fi"], "dk": ["da-dk", "da"], "nl": ["nl-nl", "nl"], "be": ["nl-be", "nl"],
+    "tr": ["tr-tr", "tr"],
+}
+
+
+# ----------------------------------------------------------------------------
+# Розбір введення
+# ----------------------------------------------------------------------------
+def looks_like_folder(seg):
+    """Схоже на мову/гео: en, gr, en-gb, pt_br, zh-hans, es1."""
+    s = (seg or "").lower()
+    return bool(_FOLDER_RE.match(s) or _LANGNUM_RE.match(s))
+
+
+def _strip_noise(s):
+    for w in _NOISE:
+        s = s.replace(w, "")
+    return s
+
+
+def _domain_tokens(host):
+    """Ім'я домену без TLD, розбите на частини: sharkroll-casino-es.com -> [sharkroll, casino, es]."""
+    parts = norm_host(host).split(":")[0].split(".")
+    if len(parts) >= 3 and parts[-2] in _SLD and len(parts[-1]) == 2:
+        parts = parts[:-2]
+    else:
+        parts = parts[:-1]
+    name = parts[-1] if parts else ""
+    return [t for t in re.split(r"[-_]+", name) if t]
+
+
+_FILLER = {"play", "online", "official", "site", "app", "login", "web", "win", "real", "money",
+           "top", "best", "new", "the", "get", "go", "my", "vip", "bonus", "review"}
+
+
+def _brand_tokens(host):
+    """Частини бренду з домену: без країни, casino і службових слів (play, online, official...)."""
+    toks = _domain_tokens(host)
+    while len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
+        toks.pop()
+    toks = [_strip_noise(t) for t in toks]
+    toks = [t for t in toks if t] or toks
+    while len(toks) > 1 and toks[-1] in _FILLER and len("".join(toks[:-1])) >= 4:
+        toks.pop()
+    if toks:                                   # номер дзеркала: betninja1 -> betninja (bet365 лишається)
+        toks[-1] = re.sub(r"(?<=[a-z]{3})\d{1,2}$", "", toks[-1])
+    return toks
+
+
+def brand_variants(host):
+    """Можливі написання бренду, від повного до коротшого: [potterslots, ...]."""
+    toks = _brand_tokens(host)
+    out = []
+    for k in range(len(toks), 0, -1):
+        v = "".join(toks[:k])
+        if v not in out and (k == len(toks) or (len(v) >= 5 and toks[0] not in _FILLER)):
+            out.append(v)
+    return out or ["".join(toks)]
+
+
+def brand_of(host):
+    """Бренд із домену без країни, casino та службових слів: potterslots-play.com -> potterslots."""
+    return brand_variants(host)[0]
+
+
+def geo_of(host):
+    """Код країни з домену (…-es.com -> es, …gr -> gr) або ''."""
+    toks = _domain_tokens(host)
+    parts = norm_host(host).split(":")[0].split(".")
+    if len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
+        return toks[-1]
+    tld = parts[-1] if parts else ""
+    return tld if len(tld) == 2 and tld in GEO_LOCALES else ""
+
+
+def classify(host, seg, fset=None):
+    """Чому цей сегмент вважаємо підпапкою: 'явно' | 'мова/гео' | 'бренд' | None."""
+    s = (seg or "").lower()
+    if fset:
+        return "явно" if s in fset else None
+    if looks_like_folder(s):
+        return "мова/гео"
+    n = _strip_noise(re.sub(r"[^a-z0-9]", "", s))
+    toks = _domain_tokens(host)
+    while len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
+        toks.pop()
+    for b in set(brand_variants(host) + [_strip_noise("".join(toks))]):
+        if len(b) >= 3 and (n == b or (n.startswith(b) and re.fullmatch(r"[a-z]{2}|\d{1,2}", n[len(b):] or "-"))):
+            return "бренд"
+    return None
+
+
+def norm_host(h):
+    h = (h or "").strip().lower()
+    return h[4:] if h.startswith("www.") else h
+
+
+def norm_url(u):
+    """host + шлях без www, кінцевого слеша, query та fragment — для порівняння."""
+    p = urlparse(u)
+    return norm_host(p.netloc) + p.path.rstrip("/").lower()
+
+
+def _split_list(v):
+    if isinstance(v, (list, tuple)):
+        v = ",".join(map(str, v))
+    return [x.strip().strip("/").lower() for x in re.split(r"[\s,;]+", v or "") if x.strip().strip("/")]
+
+
+def parse_input(text, folders=None):
+    """Список сторінок -> цілі для перевірки.
+
+    folders: необов'язковий явний список підпапок (рядок або список). Якщо порожній —
+    підпапкою вважається перший сегмент виду en / en-gb / pt_br.
+    """
+    fset = set(_split_list(folders))
+    folder_pages = {}          # host -> Counter(folder -> унікальних сторінок)
+    why = {}                   # (host, folder) -> чому визнано підпапкою
+    unmatched = {}             # host -> Counter(перший сегмент) для решти сторінок
+    other = Counter()          # host -> сторінок поза підпапками (відфільтровано)
+    bare = []                  # хости, у яких є лише домен/головна
+    seen = set()
+    invalid = 0
+    for tok in re.split(r"[\s,;]+", text or ""):
+        tok = tok.strip().strip("'\"<>()[]")
+        if not tok:
+            continue
+        raw = re.sub(r"^[a-z][a-z0-9+.-]*://", "", tok, flags=re.I).split("#")[0].split("?")[0]
+        host, _, path = raw.partition("/")
+        host = norm_host(host)
+        if not host or not _HOST_RE.match(host) or ("." not in host and ":" not in host):
+            invalid += 1
+            continue
+        segs = [s for s in path.split("/") if s]
+        key = (host, tuple(s.lower() for s in segs))
+        if key in seen:
+            continue
+        seen.add(key)
+        if not segs:
+            bare.append(host)
+            continue
+        first = segs[0].lower()
+        kind = classify(host, first, fset)
+        if kind:
+            folder_pages.setdefault(host, Counter())[first] += 1
+            why[(host, first)] = kind
+        else:
+            other[host] += 1
+            if "." not in first:
+                unmatched.setdefault(host, Counter())[first] += 1
+    page_hosts = set(folder_pages) | set(other)
+    bare_only = sorted({h for h in bare if h not in page_hosts})
+    targets = sorted((h, f, n) for h, c in folder_pages.items() for f, n in c.items())
+    nofolder = {h: other[h] for h in other if h not in folder_pages}
+    hosts = []
+    for h in sorted(page_hosts):
+        c = folder_pages.get(h, Counter())
+        hosts.append({"host": h, "brand": brand_of(h),
+                      "folders": [{"folder": f, "pages": n, "why": why.get((h, f), "")} for f, n in sorted(c.items())],
+                      "dropped": other.get(h, 0)})
+    return {
+        "targets": [list(t) for t in targets],
+        "unmatched": {h: [s for s, _ in c.most_common(PROBE_LIMIT)] for h, c in unmatched.items()},
+        "unmatched_pages": {h: dict(c.most_common(PROBE_LIMIT)) for h, c in unmatched.items()},
+        "bare": bare_only,
+        "nofolder": nofolder,
+        "hosts": hosts,
+        "wanted": sorted(fset),
+        "totals": {
+            "hosts": len(page_hosts | set(bare_only)),
+            "folders": len(targets),
+            "kept": sum(t[2] for t in targets),
+            "dropped": sum(other.values()),
+            "bare": len(bare_only),
+            "invalid": invalid,
+        },
+    }
+
+
+# ----------------------------------------------------------------------------
+# HTTP і розбір HTML
+# ----------------------------------------------------------------------------
+def _opts(o):
+    r = dict(DEFAULT_OPTS)
+    for k, v in (o or {}).items():
+        if k in r and v not in (None, ""):
+            r[k] = v
+    r["workers"] = max(1, min(20, int(r["workers"])))
+    r["timeout"] = max(3, int(r["timeout"]))
+    r["verify"] = bool(r["verify"])
+    if not r["verify"]:
+        try:
+            import urllib3
+            urllib3.disable_warnings()
+        except Exception:  # noqa
+            pass
+    return r
+
+
+def http_get(url, o):
+    try:
+        return requests.get(url, headers={"User-Agent": o["ua"], "Accept-Language": "en,uk;q=0.8"},
+                            timeout=o["timeout"], allow_redirects=True, verify=o["verify"])
+    except requests.RequestException as e:
+        return e
+
+
+def _short(e):
+    if isinstance(e, requests.exceptions.SSLError):
+        return "помилка SSL-сертифіката (у налаштуваннях можна вимкнути перевірку)"
+    if isinstance(e, requests.exceptions.Timeout):
+        return "таймаут: сайт не відповів"
+    if isinstance(e, requests.exceptions.ConnectionError):
+        return "немає з'єднання (домен не відповідає або потрібен VPN)"
+    return re.sub(r"\s+", " ", str(e))[:140]
+
+
+class Page(HTMLParser):
+    def __init__(self):
+        HTMLParser.__init__(self, convert_charrefs=True)
+        self.title, self.canonical, self.site_name, self.h1 = "", "", "", ""
+        self.robots, self.alt, self.links, self._text = [], [], [], []
+        self._in_title, self._skip, self._in_h1 = False, 0, 0
+
+    def handle_starttag(self, tag, attrs):
+        a = dict((k.lower(), v or "") for k, v in attrs)
+        if tag == "title":
+            self._in_title = True
+        elif tag == "h1" and not self.h1:
+            self._in_h1 += 1
+        elif tag in ("script", "style", "noscript"):
+            self._skip += 1
+        elif tag == "meta":
+            if a.get("name", "").lower() in ("robots", "googlebot"):
+                self.robots.append((a["name"].lower(), a.get("content", "")))
+            if a.get("property", "").lower() == "og:site_name" and not self.site_name:
+                self.site_name = a.get("content", "").strip()
+        elif tag == "link":
+            rel = a.get("rel", "").lower().split()
+            if "canonical" in rel and not self.canonical:
+                self.canonical = a.get("href", "").strip()
+            if "alternate" in rel and a.get("hreflang"):
+                self.alt.append((a["hreflang"].strip(), a.get("href", "").strip()))
+        elif tag == "a" and a.get("href"):
+            self.links.append(a["href"])
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag == "h1" and self._in_h1:
+            self._in_h1 = 0
+            self.h1 = self.h1.strip() or " "
+        elif tag in ("script", "style", "noscript") and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            if self._in_h1:
+                self.h1 += data
+            self._text.append(data)
+
+    @property
+    def text(self):
+        return re.sub(r"\s+", " ", " ".join(self._text)).strip()
+
+
+def parse_html(html):
+    p = Page()
+    try:
+        p.feed(html or "")
+        p.close()
+    except Exception:  # noqa — зламана розмітка не повинна валити перевірку
+        pass
+    p.title = re.sub(r"\s+", " ", p.title).strip()
+    p.h1 = re.sub(r"\s+", " ", p.h1).strip()
+    return p
+
+
+# ----------------------------------------------------------------------------
+# Бренд зі сторінки (для ключів Rank Checker)
+# ----------------------------------------------------------------------------
+_GENERIC = set("""casino casinos kasino kaszino kaszinó kasyno cazino casinò καζίνο καζινο казино online onlajn
+official oficial officiel offiziell ufficiale oficjalna hivatalos επίσημο site website sitio web login
+app bonus bonuses bono bonos review greece uk gb""".split())
+_SEP_RE = re.compile(r"\s+[|\-\u2013\u2014:\u00b7\u2022/]\s+|\s*[|\u00b7\u2022]\s*")
+
+
+def _nk(s):
+    return re.sub(r"[^0-9a-z\u0370-\u03ff\u0400-\u04ff]", "", (s or "").lower())
+
+
+def _close(n, k):
+    """Слова зі сторінки (n) відповідають бренду з домену (k): betninja ~ betninja1, waboom ~ waboom77."""
+    if n == k:
+        return 2
+    if k.startswith(n) and len(n) >= 4 and len(n) >= 0.6 * len(k):
+        return 1
+    if n.startswith(k) and n[len(k):].isdigit():
+        return 1
+    return 0
+
+
+def brand_from_page(host, page):
+    """(бренд, звідки). Головне джерело — title, далі h1 і og:site_name: беремо слова, що відповідають
+    бренду домену, у тому написанні, як на сайті (44aces -> «44 Aces», betninja1 -> «Betninja»).
+    Якщо збігу немає ніде — бренд із домену."""
+    toks = _domain_tokens(host)
+    while len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
+        toks.pop()
+    full = _strip_noise("".join(toks))           # з play/online: mr-play-gr -> mrplay
+    keys = set(k for k in [full, re.sub(r"\d+$", "", full)] + brand_variants(host) if len(k) >= 3)
+    texts = [("title", page.title), ("h1", page.h1), ("og:site_name", page.site_name)] if page else []
+    for src, t in texts:
+        words = re.findall(r"[\w'’.&+]+", t or "", re.UNICODE)
+        best = None                              # (точність, довжина, i, j)
+        for i in range(len(words)):
+            if _nk(words[i]) in _GENERIC:
+                continue
+            acc = ""
+            for j in range(i, min(i + 4, len(words))):
+                acc += _nk(words[j])
+                n = _strip_noise(acc)
+                sc = max([_close(n, k) for k in keys] or [0]) if n else 0
+                if sc and (best is None or (sc, len(n)) > best[:2]):
+                    best = (sc, len(n), i, j)
+        if best:
+            name = [w for w in words[best[2]:best[3] + 1] if _nk(w) not in _GENERIC]
+            if name:
+                return " ".join(name).strip(".'’"), src
+    return brand_of(host), "домен"
+
+
+def _first_seg(url, host):
+    p = urlparse(url)
+    if p.netloc and norm_host(p.netloc) != host:
+        return None
+    segs = [s for s in p.path.split("/") if s]
+    return segs[0].lower() if segs else None
+
+
+# ----------------------------------------------------------------------------
+# Контекст домену: головна, robots.txt, sitemap — читаються один раз
+# ----------------------------------------------------------------------------
+class Ctx(object):
+    def __init__(self, host, o):
+        self.host, self.root = host, "%s://%s/" % (o["scheme"], host)
+        self.error = ""
+        self.home = None
+        self.home_text = ""
+        self.hreflang = set()           # норм. URL з hreflang головної
+        self.alt_segs = set()           # перші сегменти цих URL
+        self.link_segs = set()          # перші сегменти внутрішніх посилань головної
+        self.robots = None
+        self.sm_found = False
+        self.sm_cnt = Counter()         # перший сегмент -> кількість URL у sitemap
+
+
+def load_ctx(host, o):
+    c = Ctx(host, o)
+    r = http_get(c.root, o)
+    if isinstance(r, Exception):
+        c.error = "головна недоступна: %s" % _short(r)
+    elif r.status_code >= 400:
+        c.error = "головна недоступна: HTTP %s" % r.status_code
+    else:
+        c.home = parse_html(r.text)
+        c.home_text = c.home.text[:6000]
+        for _, href in c.home.alt:
+            u = urljoin(r.url, href)
+            c.hreflang.add(norm_url(u))
+            s = _first_seg(u, host)
+            if s:
+                c.alt_segs.add(s)
+        for href in c.home.links:
+            s = _first_seg(urljoin(r.url, href), host)
+            if s:
+                c.link_segs.add(s)
+    rb = http_get(urljoin(c.root, "robots.txt"), o)
+    sm_urls = []
+    if not isinstance(rb, Exception) and rb.status_code == 200 and "<html" not in rb.text[:300].lower():
+        c.robots = rb.text
+        sm_urls = re.findall(r"(?im)^sitemap:\s*(\S+)", rb.text)
+    queue, seen = list(sm_urls or [urljoin(c.root, "sitemap.xml")]), set()
+    while queue and len(seen) < SM_FILES_LIMIT:
+        sm = queue.pop(0)
+        if sm in seen or sm.lower().endswith(".gz"):
+            continue
+        seen.add(sm)
+        s = http_get(sm, o)
+        if isinstance(s, Exception) or s.status_code != 200:
+            continue
+        c.sm_found = True
+        for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", s.text)[:SM_LOCS_LIMIT]:
+            if loc.lower().split("?")[0].endswith(".xml"):
+                queue.append(loc)
+                continue
+            seg = _first_seg(loc, host)
+            if seg and "." not in seg:
+                c.sm_cnt[seg] += 1
+    return c
+
+
+# ----------------------------------------------------------------------------
+# Перевірка однієї підпапки
+# ----------------------------------------------------------------------------
+def check_folder(c, folder, pages, source, o, kind=""):
+    url = "%s%s/" % (c.root, folder)
+    row = {"domain": c.host, "folder": folder, "url": url, "pages": pages, "source": source, "kind": kind,
+           "copy": False, "brand": brand_of(c.host), "brand_src": "домен",
+           "status": None, "final_url": "", "title": "", "canonical": "", "hreflang": 0,
+           "similarity": None, "exists": False, "level": "OK", "issues": []}
+    issues = row["issues"]
+
+    def add(level, text):
+        issues.append([level, text])
+
+    def done():
+        issues.sort(key=lambda x: 0 if x[0] == "FAIL" else 1)
+        row["level"] = "FAIL" if any(i[0] == "FAIL" for i in issues) else ("WARN" if issues else "OK")
+        return row
+
+    r = http_get(url, o)
+    if not isinstance(r, Exception) and r.status_code == 404:        # деякі сайти віддають без слеша
+        r2 = http_get(url.rstrip("/"), o)
+        if not isinstance(r2, Exception) and r2.status_code == 200:
+            r = r2
+    if isinstance(r, Exception):
+        add("FAIL", "запит не вдався: %s" % _short(r))
+        return done()
+    row["status"], row["final_url"] = r.status_code, r.url
+    if r.status_code != 200:
+        add("FAIL", "HTTP %s%s" % (r.status_code, " (після редіректу: %s)" % r.url if r.history else ""))
+        return done()
+    fin = urlparse(r.url)
+    stays = (norm_host(fin.netloc) == c.host and (fin.path.lower().rstrip("/") + "/").startswith("/%s/" % folder))
+    if not stays:
+        add("FAIL", "редірект з підпапки на %s" % r.url)
+        return done()
+    row["exists"] = True
+
+    p = parse_html(r.text)
+    row["title"], row["canonical"], row["hreflang"] = p.title, p.canonical, len(p.alt)
+    row["brand"], row["brand_src"] = brand_from_page(c.host, p)
+    folder_url = norm_url(url)
+
+    # 1) прямі заборони індексації
+    if "noindex" in str(r.headers.get("X-Robots-Tag", "")).lower():
+        add("FAIL", "noindex у заголовку X-Robots-Tag")
+    for name, content in p.robots:
+        if "noindex" in content.lower():
+            add("FAIL", "noindex у meta %s" % name)
+            break
+    if c.robots:
+        rp = RobotFileParser()
+        rp.parse(c.robots.splitlines())
+        if not rp.can_fetch("Googlebot", url):
+            add("FAIL", "підпапку закрито в robots.txt для Googlebot")
+
+    # 2) canonical
+    canonical_bad = False
+    if not p.canonical:
+        add("WARN", "немає canonical")
+    else:
+        cn = norm_url(urljoin(r.url, p.canonical))
+        if cn == folder_url or cn.startswith(folder_url + "/"):
+            pass
+        elif cn == norm_url(c.root):
+            add("FAIL", "canonical веде на головну: Google індексуватиме головну замість підпапки")
+            canonical_bad = True
+        else:
+            add("FAIL", "canonical веде на інший URL: %s" % p.canonical)
+            canonical_bad = True
+
+    # 3) hreflang
+    alts = set(norm_url(urljoin(r.url, h)) for _, h in p.alt)
+    if not alts:
+        add("WARN", "немає hreflang")
+    elif folder_url not in alts:
+        add("WARN", "hreflang не містить самої підпапки")
+    if c.home is not None and c.hreflang and folder_url not in c.hreflang:
+        add("WARN", "головна не посилається на підпапку через hreflang")
+
+    # 4) виявлення: sitemap і внутрішні посилання
+    if not c.sm_found:
+        add("WARN", "sitemap не знайдено")
+    elif c.sm_cnt.get(folder, 0) == 0:
+        add("WARN", "підпапки немає в sitemap")
+    if c.home is not None and folder not in c.link_segs and folder not in c.alt_segs:
+        add("WARN", "з головної немає посилань на підпапку")
+
+    # 5) дубль контенту
+    if c.home is not None:
+        sim = round(difflib.SequenceMatcher(None, c.home_text[:3000], p.text[:3000]).quick_ratio(), 2)
+        row["similarity"] = sim
+        row["copy"] = bool(sim >= COPY_SIM or (p.title and p.title == c.home.title))
+        if not canonical_bad and row["copy"]:
+            add("WARN", "контент майже ідентичний головній (%s): Google може вважати дублем" % sim)
+    else:
+        add("WARN", "%s: перевірки, що потребують головної, пропущено" % c.error)
+    return done()
+
+
+# ----------------------------------------------------------------------------
+# Пошук підпапок для доменів без шляху
+# ----------------------------------------------------------------------------
+def candidates(c, extra, guesses):
+    """folder -> (звідки, тип). Типи: мова/гео, бренд, явно."""
+    cands = {}
+    for src, segs in (("hreflang", sorted(c.alt_segs)), ("посилання", sorted(c.link_segs)),
+                      ("sitemap", sorted(c.sm_cnt))):
+        for s in segs:
+            k = classify(c.host, s)
+            if k:
+                cands.setdefault(s, (src, k))
+    b = brand_of(c.host)
+    if len(b) >= 3:
+        cands.setdefault(b, ("вгадано", "бренд"))
+    geo = geo_of(c.host)
+    for loc in GEO_LOCALES.get(geo, []):
+        cands.setdefault(loc, ("вгадано", "мова/гео"))
+        if "-" not in loc:
+            cands.setdefault(loc + "1", ("вгадано", "мова/гео"))
+    for g in list(extra):
+        cands.setdefault(g, ("вгадано", "явно"))
+    for g in list(guesses) + BUILTIN_GUESSES:
+        cands.setdefault(g, ("вгадано", "мова/гео"))
+    return cands
+
+
+# ----------------------------------------------------------------------------
+# Запуск
+# ----------------------------------------------------------------------------
+def _blank(h, url, level, source, text):
+    return {"domain": h, "folder": "", "url": url, "pages": 0, "source": source, "kind": "", "copy": False,
+            "brand": "", "brand_src": "",
+            "status": None, "final_url": "", "title": "", "canonical": "", "hreflang": 0, "similarity": None,
+            "exists": False, "level": level, "issues": [[level, text]]}
+
+
+def run(parsed, opts=None, guesses=None, extra=None, progress=None):
+    o = _opts(opts)
+    guesses = [g.lower() for g in (guesses or [])]
+    extra = _split_list(extra)
+    targets = [tuple(t) for t in parsed["targets"]]
+    bare = list(parsed["bare"])
+    kinds = {}
+    for hh in parsed.get("hosts", []):
+        for ff in hh["folders"]:
+            kinds[(hh["host"], ff["folder"])] = ff.get("why", "")
+    probe = {}                      # host -> сегменти, які перевіряємо як можливі копії головної
+    if o.get("probe"):
+        for h, segs in parsed.get("unmatched", {}).items():
+            have = set(f for hh, f, _ in targets if hh == h)
+            probe[h] = [x for x in segs if x not in have]
+    hosts = sorted(set(h for h, _, _ in targets) | set(bare) | set(probe))
+    lock = threading.Lock()
+    st = {"done": 0, "total": len(hosts) + len(targets) + len(bare) + sum(len(v) for v in probe.values())}
+    rows = []
+
+    def tick(n=1, extra_total=0):
+        with lock:
+            st["done"] += n
+            st["total"] += extra_total
+            if progress:
+                progress(st["done"], st["total"])
+
+    with ThreadPoolExecutor(max_workers=o["workers"]) as pool:
+        def load(h):
+            c = load_ctx(h, o)
+            tick()
+            return c
+
+        ctxs = dict(zip(hosts, pool.map(load, hosts)))
+
+        def do_target(t):
+            h, f, n = t
+            row = check_folder(ctxs[h], f, n, "список", o, kinds.get((h, f), ""))
+            tick()
+            return [row]
+
+        def do_probe(h):
+            c = ctxs[h]
+            if c.home is None:
+                tick(len(probe[h]))
+                return []
+            pages = parsed.get("unmatched_pages", {}).get(h, {})
+            out = []
+            for seg in probe[h]:
+                row = check_folder(c, seg, pages.get(seg, 0), "перевірка розділів", o, "копія головної")
+                tick()
+                if row["exists"] and row["copy"]:
+                    out.append(row)         # інші розділи (blog, bonus…) не показуємо
+            return out
+
+        def do_bare(h):
+            c = ctxs[h]
+            tick()
+            if c.home is None and not c.sm_found:
+                return [_blank(h, c.root, "FAIL", "пошук", c.error or "домен недоступний")]
+            cands = candidates(c, extra, guesses)
+            tick(0, len(cands))
+            with ThreadPoolExecutor(max_workers=min(4, o["workers"])) as inner:
+                res = list(inner.map(lambda kv: (kv[1], check_folder(c, kv[0], 0, kv[1][0], o, kv[1][1])),
+                                     cands.items()))
+            out = []
+            for (src, _), row in res:
+                tick()
+                if src == "вгадано" and not row["exists"]:
+                    continue            # вгадані варіанти, яких нема, не показуємо
+                out.append(row)
+            if not any(r["exists"] for r in out):
+                out.append(_blank(h, c.root, "WARN", "пошук", "підпапок на сайті не знайдено"))
+            return out
+
+        futs = ([pool.submit(do_target, t) for t in targets] + [pool.submit(do_bare, h) for h in bare]
+                + [pool.submit(do_probe, h) for h in sorted(probe)])
+        for f in futs:
+            rows.extend(f.result())
+
+    have = set(r["domain"] for r in rows if r["exists"] or r["folder"])
+    want = parsed.get("wanted")
+    for h, n in sorted(parsed.get("nofolder", {}).items()):
+        if h in have:
+            continue
+        hint = "" if want else ("; увімкніть «Шукати копії головної серед інших розділів»" if not o.get("probe") else "")
+        rows.append(_blank(h, "", "WARN", "список",
+                           "у списку немає сторінок у підпапках (відфільтровано сторінок: %d%s)%s"
+                           % (n, "; шукали: " + ", ".join(want) if want else "", hint)))
+
+    rows.sort(key=lambda r: (r["domain"], r["folder"]))
+    return rows
+
+
+# ----------------------------------------------------------------------------
+# Звіт xlsx
+# ----------------------------------------------------------------------------
+def write_report(rows, parsed, path):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    fills = {"OK": "DFF5E7", "WARN": "FFF1CC", "FAIL": "FDE4E1"}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Підпапки"
+    head = ["Статус", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
+            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки"]
+    ws.append(head)
+    for r in rows:
+        ws.append([r["level"], r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
+                   r["similarity"], r["canonical"], r["hreflang"],
+                   (r["source"] + (" / " + r["kind"] if r.get("kind") else "")),
+                   "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—",
+                   r.get("brand", ""), r.get("brand_src", "")])
+        c = ws.cell(row=ws.max_row, column=1)
+        c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
+        c.font = Font(bold=True)
+        ws.cell(row=ws.max_row, column=12).alignment = Alignment(wrap_text=True, vertical="top")
+    for col, w in zip("ABCDEFGHIJKLMN", (9, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13)):
+        ws.column_dimensions[col].width = w
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    ws.freeze_panes = "A2"
+
+    ws2 = wb.create_sheet("Відфільтровано")
+    ws2.append(["Домен", "Підпапки зі списку", "Сторінок у підпапках", "Відкинуто сторінок"])
+    for h in parsed.get("hosts", []):
+        ws2.append([h["host"], ", ".join(f["folder"] for f in h["folders"]) or "—",
+                    sum(f["pages"] for f in h["folders"]), h["dropped"]])
+    for h in parsed.get("bare", []):
+        ws2.append([h, "(лише домен — підпапки шукались на сайті)", 0, 0])
+    for col, w in zip("ABCD", (30, 44, 20, 18)):
+        ws2.column_dimensions[col].width = w
+    for c in ws2[1]:
+        c.font = Font(bold=True)
+    wb.save(path)
