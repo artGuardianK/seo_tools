@@ -283,6 +283,7 @@ class Page(HTMLParser):
     def __init__(self):
         HTMLParser.__init__(self, convert_charrefs=True)
         self.title, self.canonical, self.site_name, self.h1 = "", "", "", ""
+        self.description = ""
         self.robots, self.alt, self.links, self._text = [], [], [], []
         self._in_title, self._skip, self._in_h1 = False, 0, 0
 
@@ -297,6 +298,8 @@ class Page(HTMLParser):
         elif tag == "meta":
             if a.get("name", "").lower() in ("robots", "googlebot"):
                 self.robots.append((a["name"].lower(), a.get("content", "")))
+            if a.get("name", "").lower() == "description" and not self.description:
+                self.description = re.sub(r"\s+", " ", a.get("content", "")).strip()
             if a.get("property", "").lower() == "og:site_name" and not self.site_name:
                 self.site_name = a.get("content", "").strip()
         elif tag == "link":
@@ -870,4 +873,204 @@ def write_report(rows, parsed, path):
         ws2.column_dimensions[col].width = w
     for c in ws2[1]:
         c.font = Font(bold=True)
+    wb.save(path)
+
+
+# ----------------------------------------------------------------------------
+# Режим «Аналіз сторінок»: кожен URL зі списку як є, без фільтрів
+# ----------------------------------------------------------------------------
+def parse_pages(text):
+    urls, seen, hosts, invalid = [], set(), set(), 0
+    for tok in re.split(r"[\s,;]+", text or ""):
+        tok = tok.strip().strip("'\"<>()[]")
+        if not tok:
+            continue
+        if not re.match(r"^[a-z][a-z0-9+.-]*://", tok, re.I):
+            tok = "https://" + tok
+        p = urlparse(tok.split("#")[0])
+        host = (p.netloc or "").lower()
+        if not host or not _HOST_RE.match(host) or ("." not in host and ":" not in host):
+            invalid += 1
+            continue
+        u = "%s://%s%s%s" % (p.scheme.lower(), host, p.path or "/", "?" + p.query if p.query else "")
+        k = norm_url(u) + ("?" + p.query if p.query else "")
+        if k in seen:
+            continue
+        seen.add(k)
+        hosts.add(norm_host(host))
+        urls.append(u)
+    return {"mode": "pages", "urls": urls,
+            "totals": {"pages": len(urls), "hosts": len(hosts), "invalid": invalid}}
+
+
+def analyze_page(url, o, robots_for):
+    pu = urlparse(url)
+    host = norm_host(pu.netloc)
+    row = _blank(host, url, "OK", "список", "")
+    row["issues"] = []
+    row.update(type="сторінка", folder=pu.path.strip("/"), chain=[], description="", h1="", alts=[],
+               robots_meta="", x_robots="", robots_txt="", out=[])
+    issues = row["issues"]
+
+    def add(level, text):
+        issues.append([level, text])
+
+    def done():
+        issues.sort(key=lambda x: 0 if x[0] == "FAIL" else 1)
+        row["level"] = "FAIL" if any(i[0] == "FAIL" for i in issues) else ("WARN" if issues else "OK")
+        return row
+
+    r = http_get(url, o)
+    if isinstance(r, Exception):
+        add("FAIL", "запит не вдався: %s" % _short(r))
+        return done()
+    row["chain"] = [[h.status_code, h.url] for h in r.history] + [[r.status_code, r.url]]
+    row["status"], row["final_url"] = r.status_code, r.url
+    fin_host = norm_host(urlparse(r.url).netloc)
+    if r.history and fin_host != host:
+        row["out"].append({"to": r.url, "how": "%s-редірект" % r.history[0].status_code})
+    elif r.history:
+        add("WARN", "редірект: %s → %s" % (r.history[0].status_code, r.url))
+    if r.status_code != 200:
+        add("FAIL", "HTTP %s" % r.status_code)
+        if not row["out"]:
+            return done()
+    p = parse_html(r.text)
+    away = bool(r.history) and fin_host != host     # після редіректу це вже сторінка іншого домену
+    row["exists"] = r.status_code == 200
+    row.update(title=p.title, description=p.description, h1=p.h1.strip(), canonical=p.canonical,
+               hreflang=len(p.alt), alts=[[l, h] for l, h in p.alt])
+    row["brand"], row["brand_src"] = brand_from_page(fin_host, p)
+
+    xr = str(r.headers.get("X-Robots-Tag", ""))
+    row["x_robots"] = xr
+    row["robots_meta"] = "; ".join("%s: %s" % (n, c) for n, c in p.robots)
+    if "noindex" in xr.lower():
+        add("FAIL", "noindex у заголовку X-Robots-Tag")
+    if any("noindex" in c.lower() for _, c in p.robots):
+        add("FAIL", "noindex у meta robots")
+    rb = robots_for(fin_host, urlparse(r.url).scheme)
+    if rb is not None:
+        rp = RobotFileParser()
+        rp.parse(rb.splitlines())
+        ok = rp.can_fetch("Googlebot", r.url)
+        row["robots_txt"] = "дозволено" if ok else "заборонено"
+        if not ok:
+            add("FAIL", "сторінку закрито в robots.txt для Googlebot")
+    else:
+        row["robots_txt"] = "немає robots.txt"
+
+    me = norm_url(r.url)
+    if not p.canonical:
+        add("WARN", "немає canonical")
+    else:
+        cu = urljoin(r.url, p.canonical)
+        ch = norm_host(urlparse(cu).netloc)
+        if ch not in ("", fin_host):
+            if not away:
+                row["out"].append({"to": cu, "how": "canonical"})
+        elif norm_url(cu) != me:
+            add("WARN", "canonical веде на іншу сторінку цього сайту: %s" % cu)
+    for lang, h in p.alt:
+        hu = urljoin(r.url, h)
+        if norm_host(urlparse(hu).netloc) not in ("", fin_host) and not away:
+            row["out"].append({"to": hu, "how": "hreflang " + lang})
+    if not p.title:
+        add("WARN", "немає title")
+    if not p.description:
+        add("WARN", "немає meta description")
+    if not row["h1"]:
+        add("WARN", "немає H1 (або H1 — картинка без тексту)")
+
+    # куди веде сторінка: перевіряємо головну ціль (редірект або canonical)
+    main = next((x for x in row["out"] if x["how"] == "canonical" or x["how"].endswith("-редірект")), None)
+    for x in row["out"]:
+        x["state"] = ""
+    if main and not main["how"].endswith("-редірект"):
+        t = http_get(main["to"], o)
+        if isinstance(t, Exception):
+            main["state"] = "ціль недоступна: %s" % _short(t)
+            add("FAIL", "canonical веде на %s, але ціль недоступна" % main["to"])
+        else:
+            back = norm_host(urlparse(t.url).netloc) == fin_host
+            main["state"] = "HTTP %s%s" % (t.status_code, " → %s" % t.url if t.history else "")
+            if back:
+                add("FAIL", "canonical веде на %s, а та редіректить назад на цей домен (%s): Google такий "
+                            "canonical зазвичай ігнорує" % (main["to"], t.url))
+            elif t.status_code != 200:
+                add("FAIL", "canonical веде на %s, а вона віддає HTTP %s" % (main["to"], t.status_code))
+    if main:
+        row["type"] = "донор"
+    return done()
+
+
+def run_pages(parsed, opts=None, progress=None):
+    o = _opts(opts)
+    urls = list(parsed["urls"])
+    lock = threading.Lock()
+    st = {"done": 0}
+    cache = {}
+
+    def robots_for(host, scheme):
+        key = (scheme, host)
+        with lock:
+            if key in cache:
+                return cache[key]
+        rb = http_get("%s://%s/robots.txt" % (scheme or "https", host), o)
+        val = rb.text if (not isinstance(rb, Exception) and rb.status_code == 200
+                          and "<html" not in rb.text[:300].lower()) else None
+        with lock:
+            cache[key] = val
+        return val
+
+    def one(u):
+        row = analyze_page(u, o, robots_for)
+        with lock:
+            st["done"] += 1
+            if progress:
+                progress(st["done"], len(urls))
+        return row
+
+    with ThreadPoolExecutor(max_workers=o["workers"]) as pool:
+        rows = list(pool.map(one, urls))
+    return rows
+
+
+def out_text(x):
+    return "%s (%s)%s" % (x["to"], x["how"], " — %s" % x["state"] if x.get("state") else "")
+
+
+def write_pages_report(rows, path):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    fills = {"OK": "DFF5E7", "WARN": "FFF1CC", "FAIL": "FDE4E1"}
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Сторінки"
+    head = ["Статус", "Тип", "URL", "HTTP", "Редіректи", "Title", "Description", "H1", "Canonical",
+            "hreflang", "Meta robots", "robots.txt", "Веде на інший домен", "Бренд", "Проблеми"]
+    ws.append(head)
+    for r in rows:
+        ws.append([r["level"], r.get("type", ""), r["url"], r["status"],
+                   " → ".join("%s %s" % (c, u) for c, u in r.get("chain", [])[:-1]) or "—",
+                   r.get("title", ""), r.get("description", ""), r.get("h1", ""), r.get("canonical", ""),
+                   "\n".join("%s → %s" % (l, h) for l, h in r.get("alts", [])) or "—",
+                   "; ".join(x for x in (r.get("robots_meta", ""), r.get("x_robots", "")) if x) or "—",
+                   r.get("robots_txt", ""),
+                   "\n".join(out_text(x) for x in r.get("out", [])) or "—",
+                   r.get("brand", ""),
+                   "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—"])
+        c = ws.cell(row=ws.max_row, column=1)
+        c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
+        c.font = Font(bold=True)
+        if r.get("type") == "донор":
+            ws.cell(row=ws.max_row, column=2).fill = PatternFill("solid", fgColor="E4E9FB")
+        for col in (5, 7, 10, 13, 15):
+            ws.cell(row=ws.max_row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
+    for col, w in zip("ABCDEFGHIJKLMNO", (9, 11, 42, 7, 40, 40, 50, 30, 40, 44, 20, 12, 50, 16, 60)):
+        ws.column_dimensions[col].width = w
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    ws.freeze_panes = "A2"
     wb.save(path)

@@ -112,12 +112,16 @@ class H(BaseHTTPRequestHandler):
             if not j or j["state"] != "done":
                 return self._send(404, {"error": "no report"})
             tmp = os.path.join(tempfile.gettempdir(), f"subfolders_{uuid.uuid4().hex}.xlsx")
-            sf.write_report(j["results"], j["parsed"], tmp)
+            if j.get("mode") == "pages":
+                sf.write_pages_report(j["results"], tmp)
+            else:
+                sf.write_report(j["results"], j["parsed"], tmp)
             with open(tmp, "rb") as f:
                 data = f.read()
             os.remove(tmp)
             return self._send(200, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                              {"Content-Disposition": 'attachment; filename="subfolders.xlsx"'})
+                              {"Content-Disposition": 'attachment; filename="%s.xlsx"'
+                               % ("pages" if j.get("mode") == "pages" else "subfolders")})
         if u.path in ("/rank", "/rank/"):
             with open(os.path.join(RES, "rank.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -171,7 +175,27 @@ class H(BaseHTTPRequestHandler):
                     r["target"] = cf.target_url(r["page"], r["folder"])
                 return self._send(200, {"rows": rows})
             if u.path == "/api/sub/preview":
+                if d.get("mode") == "pages":
+                    return self._send(200, sf.parse_pages(d.get("text", "")))
                 return self._send(200, sf.parse_input(d.get("text", ""), d.get("folders", "")))
+            if u.path == "/api/sub/start" and d.get("mode") == "pages":
+                parsed = sf.parse_pages(d.get("text", ""))
+                if not parsed["urls"]:
+                    return self._send(400, {"error": "У списку немає жодного коректного URL"})
+                jid = uuid.uuid4().hex
+                job = SUB_JOBS[jid] = {"state": "running", "done": 0, "total": len(parsed["urls"]),
+                                       "parsed": parsed, "mode": "pages"}
+
+                def pages_work():
+                    try:
+                        def prog(done, total):
+                            job["done"], job["total"] = done, total
+                        job["results"] = sf.run_pages(parsed, d.get("opts"), progress=prog)
+                        job["state"] = "done"
+                    except Exception as e:  # noqa
+                        job["state"], job["error"] = "error", f"{type(e).__name__}: {e}"
+                threading.Thread(target=pages_work, daemon=True).start()
+                return self._send(200, {"id": jid})
             if u.path == "/api/sub/start":
                 parsed = sf.parse_input(d.get("text", ""), d.get("folders", ""))
                 if not (parsed["targets"] or parsed["bare"] or parsed["nofolder"]):
