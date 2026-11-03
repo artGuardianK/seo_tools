@@ -416,7 +416,8 @@ class Ctx(object):
         self.glue_to = ""               # URL на іншому домені, куди веде головна (canonical / редірект)
         self.home_canon_seg = ""        # canonical головної веде на підпапку цього ж домену
         self.glue_how = ""
-        self.home_info = ""             # що віддала головна (для діагностики)
+        self.home_diag = []             # що віддала головна (для діагностики): [[назва, значення]]
+        self.home_status, self.home_final = None, ""
         self.hreflang = set()           # норм. URL з hreflang головної
         self.alt_segs = set()           # перші сегменти цих URL
         self.link_segs = set()          # перші сегменти внутрішніх посилань головної
@@ -435,9 +436,11 @@ def load_ctx(host, o):
     else:
         c.home = parse_html(r.text)
         c.home_text = c.home.text[:6000]
-        c.home_info = "HTTP %s%s, title «%s», canonical: %s, hreflang: %d" % (
-            r.status_code, " → %s" % r.url if r.history else "", c.home.title[:80] or "—",
-            c.home.canonical or "немає", len(c.home.alt))
+        c.home_status, c.home_final = r.status_code, r.url
+        c.home_diag = [["HTTP", "%s%s" % (r.status_code, " → %s" % r.url if r.history else "")],
+                       ["title", c.home.title[:120] or "—"],
+                       ["canonical", c.home.canonical or "немає"],
+                       ["hreflang", ", ".join("%s → %s" % (l, h) for l, h in c.home.alt[:6]) or "немає"]]
         if norm_host(urlparse(r.url).netloc) != host:
             c.glue_to, c.glue_how = r.url, "редірект"
         elif c.home.canonical:
@@ -689,7 +692,7 @@ def _blank(h, url, level, source, text):
             "glue": [],
             "brand": "", "brand_src": "",
             "status": None, "final_url": "", "title": "", "canonical": "", "hreflang": 0, "similarity": None,
-            "exists": False, "level": level, "issues": [[level, text]]}
+            "exists": False, "level": level, "issues": [[level, text]], "diag": [], "hint": ""}
 
 
 def run(parsed, opts=None, guesses=None, extra=None, progress=None):
@@ -775,9 +778,11 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
                     continue            # вгадані варіанти, яких нема, не показуємо
                 out.append(row)
             if not any(r["exists"] for r in out):
-                out.append(_blank(h, c.root, "WARN", "пошук", "підпапок на сайті не знайдено. Головна віддала: %s. "
-                                  "Якщо в браузері там є canonical/hreflang на інший домен, сайт показує скрипту іншу "
-                                  "сторінку: спробуйте інший User-Agent у налаштуваннях або VPN." % (c.home_info or "—")))
+                nf = _blank(h, c.root, "WARN", "пошук", "Підпапок на сайті не знайдено")
+                nf.update(status=c.home_status, final_url=c.home_final, diag=c.home_diag,
+                          hint="Якщо в браузері на головній є canonical/hreflang на підпапку, а тут їх немає — сайт "
+                               "показує скрипту іншу сторінку: спробуйте інший User-Agent у налаштуваннях або VPN.")
+                out.append(nf)
             return out
 
         futs = ([pool.submit(do_target, t) for t in targets] + [pool.submit(do_bare, h) for h in bare]
@@ -836,7 +841,8 @@ def write_report(rows, parsed, path):
         ws.append([r["level"], r.get("type", ""), "\n".join(r.get("donors", [])) or "", r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
                    r["similarity"], r["canonical"], r["hreflang"],
                    (r["source"] + (" / " + r["kind"] if r.get("kind") else "")),
-                   "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—",
+                   ("\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—")
+                   + "".join("\n  %s: %s" % (k, v) for k, v in r.get("diag") or []),
                    r.get("brand", ""), r.get("brand_src", ""),
                    "\n".join(glue_text(g) for g in r.get("glue", [])) or "—"])
         c = ws.cell(row=ws.max_row, column=1)

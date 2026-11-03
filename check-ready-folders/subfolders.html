@@ -58,6 +58,10 @@ details summary{cursor:pointer;color:var(--mut)}
 tr.glued>td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
 .chain{margin-top:3px;font-size:12px;color:var(--acc)}
 .chain b{font-weight:600}
+.nf{color:var(--warn);font-weight:700}
+.nf.big{font-size:15px;margin-bottom:10px}
+.diag{display:grid;grid-template-columns:90px 1fr;gap:3px 12px;margin:6px 0 0;color:var(--mut);font-size:13px}
+.diag dt{color:var(--mut)}.diag dd{margin:0;word-break:break-all;color:var(--ink);opacity:.75}
 </style>
 </head>
 <body>
@@ -155,7 +159,7 @@ function draw(){
   const q=$('search').value.trim().toLowerCase();
   $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&(!q||(x.domain+'/'+x.folder+' '+(x.glue||[]).map(g=>g.donor).join(' ')).toLowerCase().includes(q)))
    .map(({x,i})=>{
-    const first=x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
+    const first=(x.diag||[]).length?`<b class="nf">${esc(x.issues[0][1])}</b>`:x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
     const g=x.type==='підклейка';
     const typ=x.type?`<span class="type${g?' glued':''}">${g?'🔗 Підклейка':'📁 Підпапка'}</span>`:'<span class="hint">—</span>';
     const chain=g?`<div class="chain">← донор: ${(x.donors||[]).map(d=>'<b>'+esc(d)+'</b>').join(', ')}</div>`:'';
@@ -169,6 +173,10 @@ function glueTxt(g){const via=(g.back||[]).join(', ')||'—';
 function glueTag(x){const d=(x.glue||[]).filter(g=>g.state==='підклейка').map(g=>g.donor);
   return d.length?`<span class="glue" title="Підклеєно з ${esc(d.join(', '))}">🔗 ${esc(d.join(', '))}</span>`:''}
 function detail(x){
+  if((x.diag||[]).length)return `<div class="det"><div class="nf big">${esc(x.issues[0][1])}</div>
+   <b>Що віддала головна</b> <a href="${esc(x.url)}" target="_blank" rel="noopener" class="hint">відкрити</a>
+   <dl class="diag">${x.diag.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+   ${x.hint?`<p class="hint" style="margin:8px 0 0">${esc(x.hint)}</p>`:''}</div>`;
   const iss=x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе гаразд</b><br>';
   if(!x.url)return `<div class="det">${iss}</div>`;
   return `<div class="det">${iss}<b>Сторінка</b><ul>
