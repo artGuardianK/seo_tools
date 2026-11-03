@@ -70,7 +70,7 @@ details summary{cursor:pointer;color:var(--mut)}
     <div class="grid">
       <div><label>Паралельних запитів</label><input id="o-workers" type="number" value="6" min="1" max="20"></div>
       <div><label>Таймаут, с</label><input id="o-timeout" type="number" value="20" min="3"></div>
-      <div><label>User-Agent</label><select id="o-ua"><option value="Mozilla/5.0 (compatible; folder-check/1.0)">Звичайний</option><option value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36">Як браузер</option><option value="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">Googlebot</option></select></div>
+      <div><label>User-Agent</label><select id="o-ua"><option value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" selected>Як браузер</option><option value="Mozilla/5.0 (compatible; folder-check/1.0)">Як скрипт</option><option value="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">Googlebot</option></select></div>
       <div><label>SSL-сертифікати</label><select id="o-ssl"><option value="1">Перевіряти</option><option value="0">Ігнорувати помилки</option></select></div>
     </div></details>
   <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="o-probe"> Шукати копії головної серед інших розділів <span class="hint">(на випадок нестандартної назви підпапки: кожен розділ зі списку, що не схожий на мову чи бренд, перевіряється, лишаються лише копії головної)</span></label>

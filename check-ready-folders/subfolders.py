@@ -29,7 +29,8 @@ SM_LOCS_LIMIT = 5000     # скільки <loc> брати з одного фа�
 BUILTIN_GUESSES = ["en", "de", "el", "gr", "hr", "hu", "it", "pl", "cs", "pt", "es", "fr"]
 DEFAULT_OPTS = {
     "workers": 6, "timeout": 20, "verify": True, "scheme": "https",
-    "ua": "Mozilla/5.0 (compatible; folder-check/1.0)", "probe": False,
+    "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+    "probe": False,
 }
 PROBE_LIMIT = 12         # скільки «невідомих» перших сегментів на домен перевіряти в режимі probe
 
@@ -409,6 +410,7 @@ class Ctx(object):
         self.home_text = ""
         self.glue_to = ""               # URL на іншому домені, куди веде головна (canonical / редірект)
         self.glue_how = ""
+        self.home_info = ""             # що віддала головна (для діагностики)
         self.hreflang = set()           # норм. URL з hreflang головної
         self.alt_segs = set()           # перші сегменти цих URL
         self.link_segs = set()          # перші сегменти внутрішніх посилань головної
@@ -427,12 +429,21 @@ def load_ctx(host, o):
     else:
         c.home = parse_html(r.text)
         c.home_text = c.home.text[:6000]
+        c.home_info = "HTTP %s%s, title «%s», canonical: %s, hreflang: %d" % (
+            r.status_code, " → %s" % r.url if r.history else "", c.home.title[:80] or "—",
+            c.home.canonical or "немає", len(c.home.alt))
         if norm_host(urlparse(r.url).netloc) != host:
             c.glue_to, c.glue_how = r.url, "редірект"
         elif c.home.canonical:
             cu = urljoin(r.url, c.home.canonical)
             if norm_host(urlparse(cu).netloc) not in ("", host):
                 c.glue_to, c.glue_how = cu, "canonical"
+        if not c.glue_to:                   # головна веде на підпапку іншого домену лише через hreflang
+            for lang, href in c.home.alt:
+                u = urljoin(r.url, href)
+                if norm_host(urlparse(u).netloc) not in ("", host) and _first_seg(u, norm_host(urlparse(u).netloc)):
+                    c.glue_to, c.glue_how = u, "hreflang " + lang
+                    break
         for _, href in c.home.alt:
             u = urljoin(r.url, href)
             c.hreflang.add(norm_url(u))
@@ -749,7 +760,9 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
                     continue            # вгадані варіанти, яких нема, не показуємо
                 out.append(row)
             if not any(r["exists"] for r in out):
-                out.append(_blank(h, c.root, "WARN", "пошук", "підпапок на сайті не знайдено"))
+                out.append(_blank(h, c.root, "WARN", "пошук", "підпапок на сайті не знайдено. Головна віддала: %s. "
+                                  "Якщо в браузері там є canonical/hreflang на інший домен, сайт показує скрипту іншу "
+                                  "сторінку: спробуйте інший User-Agent у налаштуваннях або VPN." % (c.home_info or "—")))
             return out
 
         futs = ([pool.submit(do_target, t) for t in targets] + [pool.submit(do_bare, h) for h in bare]
