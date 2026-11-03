@@ -70,6 +70,11 @@ tr.glued>td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
 dl.kv{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;margin:6px 0 12px;font-size:13px}
 dl.kv dt{color:var(--mut)}dl.kv dd{margin:0;word-break:break-word}
 .det a{color:var(--acc)}
+.about{margin:0 0 14px}
+.about summary{cursor:pointer;color:var(--mut);font-size:13px;user-select:none;width:max-content}
+.about summary:hover{color:var(--ink)}
+.about .sub{margin:6px 0 0}
+td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
 </style>
 </head>
 <body>
@@ -81,8 +86,10 @@ dl.kv dt{color:var(--mut)}dl.kv dd{margin:0;word-break:break-word}
   <button class="mode on" type="button" data-m="sub">🔎 Пошук підпапок і підклейок</button>
   <button class="mode" type="button" data-m="pages">📄 Аналіз сторінок</button>
 </div>
+<details class="about" id="about" open><summary>Як це працює</summary>
 <p class="sub" data-for="sub">Закиньте сторінки доменів (можна весь експорт з краулера чи sitemap) або лише домени. Скрипт залишить підпапки (<code>en-gb</code>, <code>el-gr1</code>, бренд…), відкине решту сторінок і перевірить кожну: чи відкривається, canonical, hreflang, noindex, дубль головної. Знаходить і <b>підклейки</b> — коли інший домен веде на підпапку через canonical, hreflang чи редірект — та бере бренд із title для Rank Checker. Перед запуском увімкніть VPN, якщо він потрібен.</p>
 <p class="sub" data-for="pages" hidden>Кожен URL зі списку перевіряється як є, без фільтрів: статус і редіректи, title, description, H1, canonical, hreflang, noindex, robots.txt і бренд. Якщо сторінка веде на інший домен через canonical, hreflang чи редірект, вона позначається як <b>донор</b>, а скрипт перевіряє, чи відкривається ціль. Перед запуском увімкніть VPN, якщо він потрібен.</p>
+</details>
 
 <div class="card">
   <label for="txt" id="txt-l">Сторінки або домени (по одному в рядку, можна через пробіл чи кому)</label>
@@ -118,7 +125,7 @@ dl.kv dt{color:var(--mut)}dl.kv dd{margin:0;word-break:break-word}
     <button class="chip" data-f="WARN">WARN</button><button class="chip" data-f="OK">OK</button>
     <span id="tchips" style="display:contents"><span class="sep"></span><button class="tchip on" data-t="ALL">Усі типи</button><button class="tchip" data-t="підпапка">📁 Підпапки</button><button class="tchip" data-t="підклейка">🔗 Підклейки</button></span>
     <input id="search" placeholder="Пошук за доменом, підпапкою або донором…" style="max-width:260px;margin-left:auto"></div>
-  <table><thead><tr><th style="width:70px">Статус</th><th style="width:120px">Тип</th><th style="width:340px" id="th-main">Підпапка</th><th>Проблеми</th></tr></thead><tbody id="tbody"></tbody></table>
+  <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
   <p class="hint" id="copy-info" style="margin:10px 0 0"></p>
 </div>
 </main>
@@ -132,7 +139,9 @@ function setMode(m){
   document.querySelectorAll('[data-for]').forEach(e=>e.hidden=e.dataset.for!==mode);
   document.querySelectorAll('.sub-only').forEach(e=>e.style.display=mode==='pages'?'none':'');
   $('tchips').style.display=mode==='pages'?'none':'contents';
-  $('th-main').textContent=mode==='pages'?'Сторінка':'Підпапка';
+  $('thead').innerHTML=mode==='pages'
+    ?'<tr><th style="width:70px">Статус</th><th style="width:340px">Сторінка</th><th style="width:110px">HTTP</th><th style="width:260px">Title</th><th>Проблеми</th></tr>'
+    :'<tr><th style="width:70px">Статус</th><th style="width:120px">Тип</th><th style="width:340px">Підпапка</th><th>Проблеми</th></tr>';
   $('txt-l').textContent=mode==='pages'?'Сторінки для аналізу (по одному URL у рядку; без https:// теж можна)':'Сторінки або домени (по одному в рядку, можна через пробіл чи кому)';
   $('preview').textContent=mode==='pages'?'Показати список':'Показати, що залишиться';
   $('txt').placeholder=mode==='pages'?'https://bassbet2.es/\nhttps://betscore-greece.com/\nhttps://betscore-greece.com/el-gr1/':'https://44-aces-gb.com/\nhttps://44-aces-gb.com/en-gb/\nhttps://44-aces-gb.com/en-gb/bonus/\nhttps://44-aces-gb.com/about/\npiperspin-gr.com';
@@ -146,6 +155,9 @@ async function post(url,body){
 function payload(){return{mode,text:$('txt').value,folders:$('folders').value,extra:$('extra').value,
   opts:{workers:+$('o-workers').value||6,timeout:+$('o-timeout').value||20,ua:$('o-ua').value,verify:$('o-ssl').value==='1',probe:$('o-probe').checked}}}
 
+function checkSrv(p){
+  if(mode==='pages'&&p.mode!=='pages')throw new Error('Програма запущена в старій версії й не знає режиму «Аналіз сторінок». Натисніть «⏻ Вимкнути» і відкрийте програму знову.');
+  return p}
 function renderPreview(p){
   if(p.mode==='pages'){const t=p.totals;
     $('pv').innerHTML=`<div class="hint">Сторінок до аналізу: <b>${t.pages}</b> · доменів: <b>${t.hosts}</b>`+(t.invalid?` · пропущено рядків, що не схожі на URL: ${t.invalid}`:'')+`</div>`
@@ -159,12 +171,12 @@ function renderPreview(p){
   $('pv').innerHTML=h+(rows.length?`<table style="margin-top:8px"><thead><tr><th>Домен</th><th>Підпапки (сторінок у списку)</th><th style="width:110px">Відкинуто</th></tr></thead><tbody>${rows.join('')}</tbody></table>`:'');}
 
 $('preview').onclick=async()=>{$('err').textContent='';
-  try{renderPreview(await post('/api/sub/preview',payload()))}catch(e){$('err').textContent=e.message}};
+  try{renderPreview(checkSrv(await post('/api/sub/preview',payload())))}catch(e){$('err').textContent=e.message}};
 
 $('run').onclick=async()=>{
   $('err').textContent='';$('run').disabled=$('preview').disabled=true;$('prog').hidden=false;$('bar').style.width='0';$('prog-t').textContent='Запуск…';
   try{
-    const pl=payload();renderPreview(await post('/api/sub/preview',pl));
+    const pl=payload();renderPreview(checkSrv(await post('/api/sub/preview',pl)));
     jobId=(await post('/api/sub/start',pl)).id;
     for(;;){await new Promise(r=>setTimeout(r,600));
       const j=await (await fetch('/api/sub/job?id='+jobId)).json();
@@ -189,13 +201,16 @@ function draw(){
   $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&(!q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q)))
    .map(({x,i})=>{
     const first=(x.diag||[]).length?`<b class="nf">${esc(x.issues[0][1])}</b>`:x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
+    if(mode==='pages'){
+      const ch=x.chain||[], http=ch.length?ch.map(c=>c[0]).join(' → '):'—';
+      return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.url||x.domain)}</td><td>${esc(http)}</td><td class="ttl">${esc(x.title||'—')}</td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="4">${detail(x)}</td></tr>`}
     const g=x.type==='підклейка'||x.type==='донор';
     const TL={'підклейка':'🔗 Підклейка','підпапка':'📁 Підпапка','донор':'↗ Донор','сторінка':'📄 Сторінка'};
     const typ=x.type?`<span class="type${g?' glued':''}">${TL[x.type]||esc(x.type)}</span>`:'<span class="hint">—</span>';
     const chain=x.type==='підклейка'?`<div class="chain">← донор: ${(x.donors||[]).map(d=>'<b>'+esc(d)+'</b>').join(', ')}</div>`
       :x.type==='донор'?(x.out||[]).filter(o=>o.how==='canonical'||/редірект$/.test(o.how)).map(o=>`<div class="out">→ веде на: <b>${esc(o.to)}</b> (${esc(o.how)})</div>`).join(''):'';
     return `<tr class="res${g?' glued':''}" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${typ}</td><td>${esc(x.domain)}${x.folder?'/<b>'+esc(x.folder)+'</b>':''}${chain}<div class="hint">${esc(x.source)}${x.kind?` · ${esc(x.kind)}`:''}${x.pages?` · сторінок у списку: ${x.pages}`:''}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')
-   ||'<tr><td colspan="4" class="hint">Нічого не знайдено</td></tr>';}
+   ||`<tr><td colspan="${mode==='pages'?5:4}" class="hint">Нічого не знайдено</td></tr>`;}
 
 function glueTxt(g){const via=(g.back||[]).join(', ')||'—';
   if(g.state==='підклейка')return `підклеєно з <b>${esc(g.donor)}</b> (${esc(via)})`;
@@ -234,6 +249,8 @@ function detail(x){
 function tog(i){const e=$('d'+i);e.hidden=!e.hidden}
 document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+try{if(localStorage.getItem('aboutClosed')==='1')$('about').open=false}catch(e){}
+$('about').addEventListener('toggle',()=>{try{localStorage.setItem('aboutClosed',$('about').open?'0':'1')}catch(e){}});
 (()=>{let m=location.hash.slice(1);if(!m){try{m=localStorage.getItem('subMode')||''}catch(e){}}setMode(m)})();
 document.querySelectorAll('.tchip').forEach(b=>b.onclick=()=>{tfilter=b.dataset.t;document.querySelectorAll('.tchip').forEach(c=>c.classList.toggle('on',c===b));draw()});
 $('search').oninput=draw;
