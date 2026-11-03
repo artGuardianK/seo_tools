@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Підпапки</title>
+<title>Аудит підпапок</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#667085;--line:#e3e6eb;--acc:#2457d6;--acc-ink:#fff;
 --ok:#137a3f;--okbg:#dff5e7;--warn:#8a5a00;--warnbg:#fff1cc;--fail:#b42318;--failbg:#fde4e1}
@@ -66,10 +66,10 @@ tr.glued>td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
 </head>
 <body>
 <main>
-<nav class="nav"><a href="/">Перевірка папок</a><a href="/sub" class="on">Підпапки</a><a href="/rank">Ранжування</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+<nav class="nav"><a href="/">Перевірка папок</a><a href="/sub" class="on">Аудит підпапок</a><a href="/rank">Ранжування</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
 
-<h1>Перевірка підпапок</h1>
-<p class="sub">Закиньте всі сторінки домену (або кількох доменів разом, наприклад експорт з краулера чи sitemap): скрипт залишить лише сторінки в підпапках (<code>en-gb</code>, <code>de-de</code>, <code>gr</code>…), відкине решту та перевірить кожну підпапку. Якщо вказати лише домен без шляху — підпапки скрипт знайде сам (hreflang, посилання головної, sitemap). Перед запуском увімкніть VPN, якщо він потрібен.</p>
+<h1>Аудит підпапок і підклейок</h1>
+<p class="sub">Закиньте сторінки доменів (можна весь експорт з краулера чи sitemap) або лише домени. Скрипт залишить підпапки (<code>en-gb</code>, <code>el-gr1</code>, бренд…), відкине решту сторінок і перевірить кожну: чи відкривається, canonical, hreflang, noindex, дубль головної. Знаходить і <b>підклейки</b> — коли інший домен веде на підпапку через canonical, hreflang чи редірект — та бере бренд із title для Rank Checker. Перед запуском увімкніть VPN, якщо він потрібен.</p>
 
 <div class="card">
   <label for="txt">Сторінки або домени (по одному в рядку, можна через пробіл чи кому)</label>
