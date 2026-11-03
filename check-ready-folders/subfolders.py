@@ -812,6 +812,10 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
                            "у списку немає сторінок у підпапках (відфільтровано сторінок: %d%s)%s"
                            % (n, "; шукали: " + ", ".join(want) if want else "", hint)))
 
+    for r in rows:
+        donors = [g for g in r.get("glue", []) if g["state"] == "підклейка"]
+        r["type"] = "підклейка" if donors else ("підпапка" if r["folder"] else "")
+        r["donors"] = ["%s (%s)" % (g["donor"], ", ".join(g["back"])) for g in donors]
     rows.sort(key=lambda r: (r["domain"], r["folder"]))
     return rows
 
@@ -827,11 +831,11 @@ def write_report(rows, parsed, path):
     wb = Workbook()
     ws = wb.active
     ws.title = "Підпапки"
-    head = ["Статус", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
+    head = ["Статус", "Тип", "Донор", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
             "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка"]
     ws.append(head)
     for r in rows:
-        ws.append([r["level"], r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
+        ws.append([r["level"], r.get("type", ""), "\n".join(r.get("donors", [])) or "", r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
                    r["similarity"], r["canonical"], r["hreflang"],
                    (r["source"] + (" / " + r["kind"] if r.get("kind") else "")),
                    "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—",
@@ -840,9 +844,12 @@ def write_report(rows, parsed, path):
         c = ws.cell(row=ws.max_row, column=1)
         c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
         c.font = Font(bold=True)
-        ws.cell(row=ws.max_row, column=12).alignment = Alignment(wrap_text=True, vertical="top")
-        ws.cell(row=ws.max_row, column=15).alignment = Alignment(wrap_text=True, vertical="top")
-    for col, w in zip("ABCDEFGHIJKLMNO", (9, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50)):
+        if r.get("type") == "підклейка":
+            ws.cell(row=ws.max_row, column=2).fill = PatternFill("solid", fgColor="E4E9FB")
+            ws.cell(row=ws.max_row, column=2).font = Font(bold=True)
+        for col in (3, 14, 17):
+            ws.cell(row=ws.max_row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
+    for col, w in zip("ABCDEFGHIJKLMNOPQ", (9, 12, 30, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50)):
         ws.column_dimensions[col].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
