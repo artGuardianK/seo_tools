@@ -626,9 +626,7 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
             ext.setdefault(u, []).append("hreflang " + lang)
     for u in donors or []:
         ext.setdefault(u, [])
-    if c.home_canon_seg == folder:
-        row["glue"].append({"donor": c.host, "url": c.root, "from_folder": [], "back": ["canonical головної"],
-                            "state": "підклейка"})
+
     for u, seen in list(ext.items())[:GLUE_LIMIT]:
         g = glue_check(u, folder_url, seen, o)
         row["glue"].append(g)
@@ -661,7 +659,7 @@ def candidates(c, extra, guesses):
     """folder -> (звідки, тип). Типи: мова/гео, бренд, явно."""
     cands = {}
     if c.home_canon_seg:
-        cands[c.home_canon_seg] = ("canonical головної", classify(c.host, c.home_canon_seg) or "")
+        cands[c.home_canon_seg] = ("головна → canonical на підпапку", classify(c.host, c.home_canon_seg) or "")
     for src, segs in (("hreflang", sorted(c.alt_segs)), ("посилання", sorted(c.link_segs)),
                       ("sitemap", sorted(c.sm_cnt))):
         for s in segs:
