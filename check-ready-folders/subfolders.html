@@ -49,6 +49,7 @@ tr.res:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
 .err{color:var(--fail)}
 details summary{cursor:pointer;color:var(--mut)}
 #pv{margin-top:12px}
+.glue{display:inline-block;margin-left:6px;padding:0 7px;border-radius:99px;font-size:11px;font-weight:600;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);vertical-align:1px}
 </style>
 </head>
 <body>
@@ -90,7 +91,7 @@ details summary{cursor:pointer;color:var(--mut)}
   <div class="row" style="margin:10px 0">
     <button class="chip on" data-f="ALL">Усі</button><button class="chip" data-f="FAIL">FAIL</button>
     <button class="chip" data-f="WARN">WARN</button><button class="chip" data-f="OK">OK</button>
-    <input id="search" placeholder="Пошук за доменом / підпапкою…" style="max-width:260px;margin-left:auto"></div>
+    <input id="search" placeholder="Пошук за доменом, підпапкою або донором…" style="max-width:260px;margin-left:auto"></div>
   <table><thead><tr><th style="width:70px">Статус</th><th style="width:300px">Підпапка</th><th>Проблеми</th></tr></thead><tbody id="tbody"></tbody></table>
   <p class="hint" id="copy-info" style="margin:10px 0 0"></p>
 </div>
@@ -143,19 +144,25 @@ function showResults(){
 function draw(){
   document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
   const q=$('search').value.trim().toLowerCase();
-  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(!q||(x.domain+'/'+x.folder).toLowerCase().includes(q)))
+  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(!q||(x.domain+'/'+x.folder+' '+(x.glue||[]).map(g=>g.donor).join(' ')).toLowerCase().includes(q)))
    .map(({x,i})=>{
     const first=x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
-    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.domain)}${x.folder?'/<b>'+esc(x.folder)+'</b>':''}<div class="hint">${esc(x.source)}${x.kind?` · ${esc(x.kind)}`:''}${x.pages?` · сторінок у списку: ${x.pages}`:''}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="2">${detail(x)}</td></tr>`}).join('')
+    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.domain)}${x.folder?'/<b>'+esc(x.folder)+'</b>':''}${glueTag(x)}<div class="hint">${esc(x.source)}${x.kind?` · ${esc(x.kind)}`:''}${x.pages?` · сторінок у списку: ${x.pages}`:''}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="2">${detail(x)}</td></tr>`}).join('')
    ||'<tr><td colspan="3" class="hint">Нічого не знайдено</td></tr>';}
 
+function glueTxt(g){const via=(g.back||[]).join(', ')||'—';
+  if(g.state==='підклейка')return `підклеєно з <b>${esc(g.donor)}</b> (${esc(via)})`;
+  if(g.state==="hreflang-зв'язка")return `hreflang-зв'язка з <b>${esc(g.donor)}</b> (${esc(via)}), canonical донора на підпапку не веде`;
+  return `<b>${esc(g.donor)}</b>: ${esc(g.state)}`}
+function glueTag(x){const d=(x.glue||[]).filter(g=>g.state==='підклейка').map(g=>g.donor);
+  return d.length?`<span class="glue" title="Підклеєно з ${esc(d.join(', '))}">🔗 ${esc(d.join(', '))}</span>`:''}
 function detail(x){
   const iss=x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе гаразд</b><br>';
   if(!x.url)return `<div class="det">${iss}</div>`;
   return `<div class="det">${iss}<b>Сторінка</b><ul>
    <li><a href="${esc(x.url)}" target="_blank" rel="noopener"><code>${esc(x.url)}</code></a></li>
    <li>HTTP ${esc(x.status??'—')}${x.final_url&&x.final_url!==x.url?` → <code>${esc(x.final_url)}</code>`:''}</li>
-   ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li>`:''}</ul></div>`;}
+   ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li>`:''}</ul>${(x.glue||[]).length?'<b>Підклейка</b><ul>'+x.glue.map(g=>`<li>${glueTxt(g)} <a href="${esc(g.url)}" target="_blank" rel="noopener" class="hint">відкрити</a></li>`).join('')+'</ul>':''}</div>`;}
 function tog(i){const e=$('d'+i);e.hidden=!e.hidden}
 document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
 $('search').oninput=draw;

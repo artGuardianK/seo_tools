@@ -136,7 +136,7 @@ def classify(host, seg, fset=None):
     s = (seg or "").lower()
     if fset:
         return "явно" if s in fset else None
-    if looks_like_folder(s):
+    if looks_like_folder(s) or re.sub(r"[^a-z]", "", s) in _COUNTRY_WORDS:
         return "мова/гео"
     n = _strip_noise(re.sub(r"[^a-z0-9]", "", s))
     toks = _domain_tokens(host)
@@ -407,6 +407,8 @@ class Ctx(object):
         self.error = ""
         self.home = None
         self.home_text = ""
+        self.glue_to = ""               # URL на іншому домені, куди веде головна (canonical / редірект)
+        self.glue_how = ""
         self.hreflang = set()           # норм. URL з hreflang головної
         self.alt_segs = set()           # перші сегменти цих URL
         self.link_segs = set()          # перші сегменти внутрішніх посилань головної
@@ -425,6 +427,12 @@ def load_ctx(host, o):
     else:
         c.home = parse_html(r.text)
         c.home_text = c.home.text[:6000]
+        if norm_host(urlparse(r.url).netloc) != host:
+            c.glue_to, c.glue_how = r.url, "редірект"
+        elif c.home.canonical:
+            cu = urljoin(r.url, c.home.canonical)
+            if norm_host(urlparse(cu).netloc) not in ("", host):
+                c.glue_to, c.glue_how = cu, "canonical"
         for _, href in c.home.alt:
             u = urljoin(r.url, href)
             c.hreflang.add(norm_url(u))
@@ -461,14 +469,59 @@ def load_ctx(host, o):
 
 
 # ----------------------------------------------------------------------------
+# Підклейка: інший домен (донор) веде на підпапку через canonical / hreflang / редірект
+# ----------------------------------------------------------------------------
+GLUE_LIMIT = 3
+
+
+def glue_check(donor_url, folder_url, seen_as, o):
+    """seen_as: як підпапка посилається на донора (напр. ['hreflang x-default'])."""
+    g = {"donor": norm_host(urlparse(donor_url).netloc), "url": donor_url, "from_folder": seen_as,
+         "back": [], "state": ""}
+    r = http_get(donor_url, o)
+    if isinstance(r, Exception):
+        g["state"] = "донор недоступний: %s" % _short(r)
+        return g
+    fin = norm_url(r.url)
+    if r.history and (fin == folder_url or fin.startswith(folder_url + "/")):
+        g["back"].append("%s-редірект" % r.history[0].status_code)
+    elif r.status_code >= 400:
+        g["state"] = "донор віддає HTTP %s" % r.status_code
+        return g
+    else:
+        p = parse_html(r.text)
+        if p.canonical and norm_url(urljoin(r.url, p.canonical)) == folder_url:
+            g["back"].append("canonical")
+        for lang, h in p.alt:
+            if norm_url(urljoin(r.url, h)) == folder_url:
+                g["back"].append("hreflang " + lang)
+    if any(b == "canonical" or b.endswith("-редірект") for b in g["back"]):
+        g["state"] = "підклейка"
+    elif g["back"]:
+        g["state"] = "hreflang-зв'язка"
+    else:
+        g["state"] = "донор не посилається на підпапку"
+    return g
+
+
+def glue_text(g):
+    via = ", ".join(g["back"]) or "—"
+    if g["state"] == "підклейка":
+        return "підклеєно з %s (%s)" % (g["donor"], via)
+    if g["state"] == "hreflang-зв'язка":
+        return "hreflang-зв'язка з %s (%s), canonical донора на підпапку не веде" % (g["donor"], via)
+    return "%s: %s" % (g["donor"], g["state"])
+
+
+# ----------------------------------------------------------------------------
 # Перевірка однієї підпапки
 # ----------------------------------------------------------------------------
-def check_folder(c, folder, pages, source, o, kind=""):
+def check_folder(c, folder, pages, source, o, kind="", donors=None):
     url = "%s%s/" % (c.root, folder)
     row = {"domain": c.host, "folder": folder, "url": url, "pages": pages, "source": source, "kind": kind,
            "copy": False, "brand": brand_of(c.host), "brand_src": "домен",
            "status": None, "final_url": "", "title": "", "canonical": "", "hreflang": 0,
-           "similarity": None, "exists": False, "level": "OK", "issues": []}
+           "similarity": None, "exists": False, "level": "OK", "issues": [], "glue": []}
     issues = row["issues"]
 
     def add(level, text):
@@ -540,6 +593,21 @@ def check_folder(c, folder, pages, source, o, kind=""):
     if c.home is not None and c.hreflang and folder_url not in c.hreflang:
         add("WARN", "головна не посилається на підпапку через hreflang")
 
+    # 3b) підклейка: інші домени в hreflang підпапки (+ відомі донори)
+    ext = {}
+    for lang, h in p.alt:
+        u = urljoin(r.url, h)
+        if norm_host(urlparse(u).netloc) not in ("", c.host):
+            ext.setdefault(u, []).append("hreflang " + lang)
+    for u in donors or []:
+        ext.setdefault(u, [])
+    for u, seen in list(ext.items())[:GLUE_LIMIT]:
+        g = glue_check(u, folder_url, seen, o)
+        row["glue"].append(g)
+        if g["state"] not in ("підклейка", "hreflang-зв'язка"):
+            add("WARN", "hreflang підпапки веде на %s, але %s" % (g["donor"], g["state"])
+                if seen else "%s: %s" % (g["donor"], g["state"]))
+
     # 4) виявлення: sitemap і внутрішні посилання
     if not c.sm_found:
         add("WARN", "sitemap не знайдено")
@@ -592,6 +660,7 @@ def candidates(c, extra, guesses):
 # ----------------------------------------------------------------------------
 def _blank(h, url, level, source, text):
     return {"domain": h, "folder": "", "url": url, "pages": 0, "source": source, "kind": "", "copy": False,
+            "glue": [],
             "brand": "", "brand_src": "",
             "status": None, "final_url": "", "title": "", "canonical": "", "hreflang": 0, "similarity": None,
             "exists": False, "level": level, "issues": [[level, text]]}
@@ -657,6 +726,17 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
             tick()
             if c.home is None and not c.sm_found:
                 return [_blank(h, c.root, "FAIL", "пошук", c.error or "домен недоступний")]
+            if c.glue_to:                       # головна веде на інший домен: шукаємо там підпапку
+                t = urlparse(c.glue_to)
+                th = norm_host(t.netloc)
+                seg = [x for x in t.path.split("/") if x]
+                if seg:
+                    tc = load_ctx(th, dict(o, scheme=t.scheme or o["scheme"]))
+                    row = check_folder(tc, seg[0].lower(), 0, "підклейка з %s (%s)" % (h, c.glue_how), o,
+                                       classify(th, seg[0]) or "", donors=[c.root])
+                    return [row]
+                return [_blank(h, c.root, "WARN", "пошук", "головна веде на інший домен без підпапки: %s"
+                               % c.glue_to)]
             cands = candidates(c, extra, guesses)
             tick(0, len(cands))
             with ThreadPoolExecutor(max_workers=min(4, o["workers"])) as inner:
@@ -677,6 +757,21 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
         for f in futs:
             rows.extend(f.result())
 
+    merged = {}                         # одна підпапка, знайдена кількома шляхами -> один рядок
+    for r in rows:
+        k = (r["domain"], r["folder"]) if r["folder"] else (r["domain"], "", id(r))
+        if k not in merged:
+            merged[k] = r
+            continue
+        m = merged[k]
+        if r["source"] not in m["source"]:
+            m["source"] += "; " + r["source"]
+        known = set(g["url"] for g in m["glue"])
+        m["glue"] += [g for g in r["glue"] if g["url"] not in known]
+        m["issues"] = [i for i in m["issues"] if not i[1].startswith("hreflang підпапки веде на")] + \
+            [i for i in r["issues"] if i[1].startswith("hreflang підпапки веде на") and i not in m["issues"]] \
+            if any(g["state"] == "підклейка" for g in r["glue"]) else m["issues"]
+    rows = list(merged.values())
     have = set(r["domain"] for r in rows if r["exists"] or r["folder"])
     want = parsed.get("wanted")
     for h, n in sorted(parsed.get("nofolder", {}).items()):
@@ -703,19 +798,21 @@ def write_report(rows, parsed, path):
     ws = wb.active
     ws.title = "Підпапки"
     head = ["Статус", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
-            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки"]
+            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка"]
     ws.append(head)
     for r in rows:
         ws.append([r["level"], r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
                    r["similarity"], r["canonical"], r["hreflang"],
                    (r["source"] + (" / " + r["kind"] if r.get("kind") else "")),
                    "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—",
-                   r.get("brand", ""), r.get("brand_src", "")])
+                   r.get("brand", ""), r.get("brand_src", ""),
+                   "\n".join(glue_text(g) for g in r.get("glue", [])) or "—"])
         c = ws.cell(row=ws.max_row, column=1)
         c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
         c.font = Font(bold=True)
         ws.cell(row=ws.max_row, column=12).alignment = Alignment(wrap_text=True, vertical="top")
-    for col, w in zip("ABCDEFGHIJKLMN", (9, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13)):
+        ws.cell(row=ws.max_row, column=15).alignment = Alignment(wrap_text=True, vertical="top")
+    for col, w in zip("ABCDEFGHIJKLMNO", (9, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50)):
         ws.column_dimensions[col].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
