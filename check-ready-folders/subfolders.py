@@ -35,7 +35,7 @@ DEFAULT_OPTS = {
 PROBE_LIMIT = 12         # скільки «невідомих» перших сегментів на домен перевіряти в режимі probe
 
 _FOLDER_RE = re.compile(r"^[a-z]{2}([-_]([a-z]{2}|[a-z]{4}))?$")
-_LANGNUM_RE = re.compile(r"^[a-z]{2}\d{1,2}$")            # es1, de2
+_LANGNUM_RE = re.compile(r"^[a-z]{2}([-_][a-z]{2})?\d{1,2}$")   # es1, de2, el-gr1
 _HOST_RE = re.compile(r"^[\w.-]+(:\d+)?$", re.UNICODE)
 _NOISE = ("casinos", "casino", "kasino", "kaszino", "cazino")
 _SLD = {"co", "com", "org", "net", "gov", "edu", "ac"}
@@ -258,10 +258,15 @@ def _opts(o):
 
 def http_get(url, o):
     try:
-        return requests.get(url, headers={"User-Agent": o["ua"], "Accept-Language": "en,uk;q=0.8"},
-                            timeout=o["timeout"], allow_redirects=True, verify=o["verify"])
+        r = requests.get(url, headers={"User-Agent": o["ua"], "Accept-Language": "en,uk;q=0.8"},
+                         timeout=o["timeout"], allow_redirects=True, verify=o["verify"])
     except requests.RequestException as e:
         return e
+    if "charset" not in r.headers.get("Content-Type", "").lower():
+        # без charset requests читає як latin-1 і ламає кирилицю/грецьку: беремо з <meta> або UTF-8
+        m = re.search(rb"""<meta[^>]+charset=["']?([\w-]+)""", r.content[:4096], re.I)
+        r.encoding = m.group(1).decode("ascii", "ignore") if m else "utf-8"
+    return r
 
 
 def _short(e):
@@ -409,6 +414,7 @@ class Ctx(object):
         self.home = None
         self.home_text = ""
         self.glue_to = ""               # URL на іншому домені, куди веде головна (canonical / редірект)
+        self.home_canon_seg = ""        # canonical головної веде на підпапку цього ж домену
         self.glue_how = ""
         self.home_info = ""             # що віддала головна (для діагностики)
         self.hreflang = set()           # норм. URL з hreflang головної
@@ -438,6 +444,8 @@ def load_ctx(host, o):
             cu = urljoin(r.url, c.home.canonical)
             if norm_host(urlparse(cu).netloc) not in ("", host):
                 c.glue_to, c.glue_how = cu, "canonical"
+            else:
+                c.home_canon_seg = _first_seg(cu, host) or ""
         if not c.glue_to:                   # головна веде на підпапку іншого домену лише через hreflang
             for lang, href in c.home.alt:
                 u = urljoin(r.url, href)
@@ -558,7 +566,13 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
     fin = urlparse(r.url)
     stays = (norm_host(fin.netloc) == c.host and (fin.path.lower().rstrip("/") + "/").startswith("/%s/" % folder))
     if not stays:
-        add("FAIL", "редірект з підпапки на %s" % r.url)
+        dh = set(norm_host(urlparse(u).netloc) for u in donors or [])
+        if norm_host(fin.netloc) in dh:
+            add("FAIL", "підпапка редіректить назад на донора (%s). Canonical донора веде на URL з редіректом — "
+                        "Google такий canonical зазвичай ігнорує, підклейка не працює. Треба, щоб canonical "
+                        "донора вів на сторінку, яка відкривається з кодом 200 (або прибрати редірект)" % r.url)
+        else:
+            add("FAIL", "редірект з підпапки на %s" % r.url)
         return done()
     row["exists"] = True
 
@@ -612,6 +626,9 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
             ext.setdefault(u, []).append("hreflang " + lang)
     for u in donors or []:
         ext.setdefault(u, [])
+    if c.home_canon_seg == folder:
+        row["glue"].append({"donor": c.host, "url": c.root, "from_folder": [], "back": ["canonical головної"],
+                            "state": "підклейка"})
     for u, seen in list(ext.items())[:GLUE_LIMIT]:
         g = glue_check(u, folder_url, seen, o)
         row["glue"].append(g)
@@ -620,9 +637,7 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
                 if seen else "%s: %s" % (g["donor"], g["state"]))
 
     # 4) виявлення: sitemap і внутрішні посилання
-    if not c.sm_found:
-        add("WARN", "sitemap не знайдено")
-    elif c.sm_cnt.get(folder, 0) == 0:
+    if c.sm_found and c.sm_cnt.get(folder, 0) == 0:
         add("WARN", "підпапки немає в sitemap")
     if c.home is not None and folder not in c.link_segs and folder not in c.alt_segs:
         add("WARN", "з головної немає посилань на підпапку")
@@ -632,7 +647,7 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
         sim = round(difflib.SequenceMatcher(None, c.home_text[:3000], p.text[:3000]).quick_ratio(), 2)
         row["similarity"] = sim
         row["copy"] = bool(sim >= COPY_SIM or (p.title and p.title == c.home.title))
-        if not canonical_bad and row["copy"]:
+        if not canonical_bad and row["copy"] and c.home_canon_seg != folder:
             add("WARN", "контент майже ідентичний головній (%s): Google може вважати дублем" % sim)
     else:
         add("WARN", "%s: перевірки, що потребують головної, пропущено" % c.error)
@@ -645,6 +660,8 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
 def candidates(c, extra, guesses):
     """folder -> (звідки, тип). Типи: мова/гео, бренд, явно."""
     cands = {}
+    if c.home_canon_seg:
+        cands[c.home_canon_seg] = ("canonical головної", classify(c.host, c.home_canon_seg) or "")
     for src, segs in (("hreflang", sorted(c.alt_segs)), ("посилання", sorted(c.link_segs)),
                       ("sitemap", sorted(c.sm_cnt))):
         for s in segs:
