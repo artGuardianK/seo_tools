@@ -120,6 +120,7 @@ td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
 
 <div class="card" id="res-card" hidden>
   <div class="row"><b>Результат</b><span id="sum"></span><span class="sp"></span>
+    <button class="btn" id="copy-list" title="Скопіювати колонку «Підпапка» з показаних рядків, по одному в рядку">Скопіювати список</button>
     <button class="btn" id="copy">Скопіювати для Rank Checker</button>
     <a class="btn" href="/rank">Ранжування →</a>
     <a class="btn" id="dl">Завантажити .xlsx</a></div>
@@ -205,6 +206,7 @@ function draw(){
   const base=results.filter(x=>(filter==='ALL'||x.level===filter)&&passQ(x));   // статус + пошук, без типу
   document.querySelectorAll('.tchip').forEach(b=>{const t=b.dataset.t,n=t==='ALL'?base.length:base.filter(x=>x.type===t).length;
     b.querySelector('.n')?.remove();b.insertAdjacentHTML('beforeend',`<span class="n">${n}</span>`)});
+  const sh=shown().length;$('copy-list').disabled=!sh;$('copy-list').title=`Скопіювати ${sh} ${mode==='pages'?'URL':'рядків колонки «Підпапка»'} з показаних`;
   const cn=shown().filter(x=>x.exists).length;$('copy').disabled=!cn;$('copy').title=cn?`Скопіювати ${cn} з тих, що зараз показані`:'Серед показаних немає робочих підпапок';
   $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&passQ(x))
    .map(({x,i})=>{
@@ -263,6 +265,12 @@ $('about').addEventListener('toggle',()=>{try{localStorage.setItem('aboutClosed'
 document.querySelectorAll('.tchip').forEach(b=>b.onclick=()=>{tfilter=b.dataset.t;document.querySelectorAll('.tchip').forEach(c=>c.classList.toggle('on',c===b));draw()});
 $('search').oninput=draw;
 
+async function toClip(t){
+  try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}
+$('copy-list').onclick=async()=>{
+  const sel=shown(),t=sel.map(x=>mode==='pages'?(x.url||x.domain):x.domain+(x.folder?'/'+x.folder:'')).join('\n');
+  await toClip(t);
+  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<results.length?` із ${results.length} (за поточними фільтрами)`:''} ${mode==='pages'?'URL':'рядків'} — по одному в рядку.`;};
 $('copy').onclick=async()=>{
   const sel=shown().filter(x=>x.exists),all=results.filter(x=>x.exists).length;
   const t=sel.map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
