@@ -42,6 +42,11 @@ tr:last-child td{border-bottom:0}
 .note{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 12px;margin-top:10px}
 details summary{cursor:pointer;color:var(--mut);margin-top:10px}
 .err{color:var(--fail)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:50;
+  background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);
+  transition:opacity .2s,transform .2s;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.btn.done{border-color:var(--ok)!important;color:var(--ok)!important}
 </style>
 </head>
 <body>
@@ -129,10 +134,16 @@ fetch('/rank/bookmarklet.txt').then(r=>{if(!r.ok)throw new Error(r.status);retur
   $('info').textContent=`Код завантажено (${Math.round(code.length/1000)} тис. символів)`;
 }).catch(e=>{$('info').innerHTML='<span class="err">Не вдалося завантажити rank-bookmarklet.txt: '+String(e.message||e)+'</span>'});
 $('bm').addEventListener('click',e=>{e.preventDefault();$('info').textContent='Не клікайте: перетягніть цю кнопку на панель закладок.'});
+function toast(msg){let t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}
+  t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+function flash(btn,txt){if(!btn._orig)btn._orig=btn.textContent;btn.textContent=txt||'✓ Скопійовано';btn.classList.add('done');
+  clearTimeout(btn._h);btn._h=setTimeout(()=>{btn.textContent=btn._orig;btn.classList.remove('done')},1500)}
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(code)}
   catch(e){const ta=document.createElement('textarea');ta.value=code;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
   $('info').textContent='Скопійовано: вставте в поле URL закладки';
+  flash($('copy'));toast('Код закладки скопійовано');
 };
 </script>
 <script>

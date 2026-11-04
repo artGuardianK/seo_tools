@@ -78,6 +78,13 @@ td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
 .type.none{border-style:dashed;color:var(--warn)}
 .tchip .n{opacity:.6;margin-left:4px;font-size:12px}
 .broken{display:inline-block;margin-left:4px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;background:var(--failbg);color:var(--fail)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:50;
+  background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);
+  transition:opacity .2s,transform .2s;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.btn.done{border-color:var(--ok)!important;color:var(--ok)!important}
+#o-probe{width:auto;margin:2px 0 0;padding:0;flex:none}
+label.sub-only{align-items:flex-start!important;line-height:1.4}
 </style>
 </head>
 <body>
@@ -108,7 +115,7 @@ td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
       <div><label>User-Agent</label><select id="o-ua"><option value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" selected>Як браузер</option><option value="Mozilla/5.0 (compatible; folder-check/1.0)">Як скрипт</option><option value="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)">Googlebot</option></select></div>
       <div><label>SSL-сертифікати</label><select id="o-ssl"><option value="1">Перевіряти</option><option value="0">Ігнорувати помилки</option></select></div>
     </div></details>
-  <label class="sub-only" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="o-probe"> Шукати копії головної серед інших розділів <span class="hint">(на випадок нестандартної назви підпапки: кожен розділ зі списку, що не схожий на мову чи бренд, перевіряється, лишаються лише копії головної)</span></label>
+  <label class="sub-only" style="display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:400"><input type="checkbox" id="o-probe"><span>Шукати копії головної серед інших розділів <span class="hint">(на випадок нестандартної назви підпапки: кожен розділ зі списку, що не схожий на мову чи бренд, перевіряється, лишаються лише копії головної)</span></span></label>
   <div class="row" style="margin-top:12px">
     <button class="btn" id="preview">Показати, що залишиться</button>
     <button class="btn pri" id="run">Перевірити</button>
@@ -141,7 +148,7 @@ function setMode(m){
   mode=m==='pages'?'pages':'sub';
   document.querySelectorAll('.mode').forEach(b=>b.classList.toggle('on',b.dataset.m===mode));
   document.querySelectorAll('[data-for]').forEach(e=>e.hidden=e.dataset.for!==mode);
-  document.querySelectorAll('.sub-only').forEach(e=>e.style.display=mode==='pages'?'none':'');
+  document.querySelectorAll('.sub-only').forEach(e=>{if(e._d===undefined)e._d=e.style.display;e.style.display=mode==='pages'?'none':e._d});
   $('tchips').style.display=mode==='pages'?'none':'contents';
   $('thead').innerHTML=mode==='pages'
     ?'<tr><th style="width:70px">Статус</th><th style="width:340px">Сторінка</th><th style="width:110px">HTTP</th><th style="width:260px">Title</th><th>Проблеми</th></tr>'
@@ -265,17 +272,24 @@ $('about').addEventListener('toggle',()=>{try{localStorage.setItem('aboutClosed'
 document.querySelectorAll('.tchip').forEach(b=>b.onclick=()=>{tfilter=b.dataset.t;document.querySelectorAll('.tchip').forEach(c=>c.classList.toggle('on',c===b));draw()});
 $('search').oninput=draw;
 
+function toast(msg){let t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}
+  t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+function flash(btn,txt){if(!btn._orig)btn._orig=btn.textContent;btn.textContent=txt||'✓ Скопійовано';btn.classList.add('done');
+  clearTimeout(btn._h);btn._h=setTimeout(()=>{btn.textContent=btn._orig;btn.classList.remove('done')},1500)}
 async function toClip(t){
   try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}
 $('copy-list').onclick=async()=>{
   const sel=shown(),t=sel.map(x=>mode==='pages'?(x.url||x.domain):x.domain+(x.folder?'/'+x.folder:'')).join('\n');
   await toClip(t);
-  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<results.length?` із ${results.length} (за поточними фільтрами)`:''} ${mode==='pages'?'URL':'рядків'} — по одному в рядку.`;};
+  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<results.length?` із ${results.length} (за поточними фільтрами)`:''} ${mode==='pages'?'URL':'рядків'} — по одному в рядку.`;
+  flash($('copy-list'));toast(`Скопійовано ${sel.length} ${mode==='pages'?'URL':'рядків'}`);};
 $('copy').onclick=async()=>{
   const sel=shown().filter(x=>x.exists),all=results.filter(x=>x.exists).length;
   const t=sel.map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
   try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
-  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<all?` із ${all} (за поточними фільтрами)`:''} ${mode==='pages'?'сторінок':'підпапок'} з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;};
+  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<all?` із ${all} (за поточними фільтрами)`:''} ${mode==='pages'?'сторінок':'підпапок'} з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;
+  flash($('copy'));toast(`Скопійовано ${sel.length} для Rank Checker`);};
 </script>
 <script>
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
