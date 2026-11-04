@@ -75,6 +75,8 @@ dl.kv dt{color:var(--mut)}dl.kv dd{margin:0;word-break:break-word}
 .about summary:hover{color:var(--ink)}
 .about .sub{margin:6px 0 0}
 td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
+.type.none{border-style:dashed;color:var(--warn)}
+.tchip .n{opacity:.6;margin-left:4px;font-size:12px}
 </style>
 </head>
 <body>
@@ -123,7 +125,7 @@ td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
   <div class="row" style="margin:10px 0">
     <button class="chip on" data-f="ALL">Усі</button><button class="chip" data-f="FAIL">FAIL</button>
     <button class="chip" data-f="WARN">WARN</button><button class="chip" data-f="OK">OK</button>
-    <span id="tchips" style="display:contents"><span class="sep"></span><button class="tchip on" data-t="ALL">Усі типи</button><button class="tchip" data-t="підпапка">📁 Підпапки</button><button class="tchip" data-t="підклейка">🔗 Підклейки</button></span>
+    <span id="tchips" style="display:contents"><span class="sep"></span><button class="tchip on" data-t="ALL">Усі типи</button><button class="tchip" data-t="підпапка">📁 Підпапки</button><button class="tchip" data-t="підклейка">🔗 Підклейки</button><button class="tchip" data-t="не знайдено">❔ Не знайдено</button></span>
     <input id="search" placeholder="Пошук за доменом, підпапкою або донором…" style="max-width:260px;margin-left:auto"></div>
   <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
   <p class="hint" id="copy-info" style="margin:10px 0 0"></p>
@@ -193,6 +195,8 @@ function showResults(){
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
   $('copy').disabled=!results.some(x=>x.exists);
   if(c.FAIL&&filter==='ALL')filter='FAIL';
+  document.querySelectorAll('.tchip').forEach(b=>{const t=b.dataset.t,n=t==='ALL'?results.length:results.filter(x=>x.type===t).length;
+    b.querySelector('.n')?.remove();b.insertAdjacentHTML('beforeend',`<span class="n">${n}</span>`)});
   draw();$('res-card').scrollIntoView({behavior:'smooth'});}
 
 function draw(){
@@ -205,8 +209,8 @@ function draw(){
       const ch=x.chain||[], http=ch.length?ch.map(c=>c[0]).join(' → '):'—';
       return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.url||x.domain)}</td><td>${esc(http)}</td><td class="ttl">${esc(x.title||'—')}</td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="4">${detail(x)}</td></tr>`}
     const g=x.type==='підклейка'||x.type==='донор';
-    const TL={'підклейка':'🔗 Підклейка','підпапка':'📁 Підпапка','донор':'↗ Донор','сторінка':'📄 Сторінка'};
-    const typ=x.type?`<span class="type${g?' glued':''}">${TL[x.type]||esc(x.type)}</span>`:'<span class="hint">—</span>';
+    const TL={'підклейка':'🔗 Підклейка','підпапка':'📁 Підпапка','донор':'↗ Донор','сторінка':'📄 Сторінка','не знайдено':'❔ Не знайдено'};
+    const typ=x.type?`<span class="type${g?' glued':''}${x.type==='не знайдено'?' none':''}">${TL[x.type]||esc(x.type)}</span>`:'<span class="hint">—</span>';
     const chain=x.type==='підклейка'?`<div class="chain">← донор: ${(x.donors||[]).map(d=>'<b>'+esc(d)+'</b>').join(', ')}</div>`
       :x.type==='донор'?(x.out||[]).filter(o=>o.how==='canonical'||/редірект$/.test(o.how)).map(o=>`<div class="out">→ веде на: <b>${esc(o.to)}</b> (${esc(o.how)})</div>`).join(''):'';
     return `<tr class="res${g?' glued':''}" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${typ}</td><td>${esc(x.domain)}${x.folder?'/<b>'+esc(x.folder)+'</b>':''}${chain}<div class="hint">${esc(x.source)}${x.kind?` · ${esc(x.kind)}`:''}${x.pages?` · сторінок у списку: ${x.pages}`:''}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')

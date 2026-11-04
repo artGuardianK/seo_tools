@@ -820,7 +820,7 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
 
     for r in rows:
         donors = [g for g in r.get("glue", []) if g["state"] == "підклейка"]
-        r["type"] = "підклейка" if donors else ("підпапка" if r["folder"] else "")
+        r["type"] = "підклейка" if donors else ("підпапка" if r["folder"] and r["exists"] else "не знайдено")
         r["donors"] = ["%s (%s)" % (g["donor"], ", ".join(g["back"])) for g in donors]
     rows.sort(key=lambda r: (r["domain"], r["folder"]))
     return rows
