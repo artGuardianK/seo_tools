@@ -194,17 +194,18 @@ function showResults(){
   $('res-card').hidden=false;$('dl').href='/api/sub/report?id='+jobId;$('copy-info').textContent='';
   const c={OK:0,WARN:0,FAIL:0};results.forEach(x=>c[x.level]++);
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
-  $('copy').disabled=!results.some(x=>x.exists);
+
   filter='ALL';tfilter='ALL';document.querySelectorAll('.tchip').forEach(b=>b.classList.toggle('on',b.dataset.t==='ALL'));
   draw();$('res-card').scrollIntoView({behavior:'smooth'});}
 
+function passQ(x){const q=$('search').value.trim().toLowerCase();return !q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q)}
+function shown(){return results.filter(x=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&passQ(x))}
 function draw(){
   document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
-  const q=$('search').value.trim().toLowerCase();
-  const passQ=x=>(!q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q));
   const base=results.filter(x=>(filter==='ALL'||x.level===filter)&&passQ(x));   // статус + пошук, без типу
   document.querySelectorAll('.tchip').forEach(b=>{const t=b.dataset.t,n=t==='ALL'?base.length:base.filter(x=>x.type===t).length;
     b.querySelector('.n')?.remove();b.insertAdjacentHTML('beforeend',`<span class="n">${n}</span>`)});
+  const cn=shown().filter(x=>x.exists).length;$('copy').disabled=!cn;$('copy').title=cn?`Скопіювати ${cn} з тих, що зараз показані`:'Серед показаних немає робочих підпапок';
   $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&passQ(x))
    .map(({x,i})=>{
     const first=(x.diag||[]).length?`<b class="nf">${esc(x.issues[0][1])}</b>`:x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
@@ -263,9 +264,10 @@ document.querySelectorAll('.tchip').forEach(b=>b.onclick=()=>{tfilter=b.dataset.
 $('search').oninput=draw;
 
 $('copy').onclick=async()=>{
-  const t=results.filter(x=>x.exists).map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
+  const sel=shown().filter(x=>x.exists),all=results.filter(x=>x.exists).length;
+  const t=sel.map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
   try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
-  $('copy-info').textContent=`Скопійовано ${t.split('\n').length} ${mode==='pages'?'сторінок':'підпапок'} з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;};
+  $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<all?` із ${all} (за поточними фільтрами)`:''} ${mode==='pages'?'сторінок':'підпапок'} з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;};
 </script>
 <script>
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
