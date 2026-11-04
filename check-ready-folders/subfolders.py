@@ -781,7 +781,7 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
                 if src == "вгадано" and not row["exists"]:
                     continue            # вгадані варіанти, яких нема, не показуємо
                 out.append(row)
-            if not any(r["exists"] for r in out):
+            if not out:                         # жодного кандидата (знайдені, але зламані — вже є окремими рядками)
                 nf = _blank(h, c.root, "WARN", "пошук", "Підпапок на сайті не знайдено")
                 nf.update(status=c.home_status, final_url=c.home_final, diag=c.home_diag,
                           hint="Якщо в браузері на головній є canonical/hreflang на підпапку, а тут їх немає — сайт "
