@@ -141,6 +141,23 @@ def read_rows(path, sheet):
 
 
 # ───────────────────────── перевірки ─────────────────────────
+def _bare_host(h):
+    h = (h or "").strip().lower()
+    h = re.sub(r"^[a-z]+://", "", h).split("/")[0]
+    return h[4:] if h.startswith("www.") else h
+
+
+def cross_domain(r):
+    """Якщо canonical і всі hreflang у ТЗ ведуть на ОДИН інший домен (дроп / підклейка) — цей домен,
+    інакше None. Такий сетап свідомий, тож не вважається помилкою в таблиці."""
+    own = _bare_host(r["domain"])
+    hosts = {_bare_host(urlsplit(u).netloc) for u in [r["canonical"]] + [u for _, u in r["alternates"]] if u}
+    hosts.discard("")
+    if len(hosts) == 1 and own not in hosts:
+        return hosts.pop()
+    return None
+
+
 def sheet_sanity(r):
     """Підозрілі місця в самій таблиці (не на сайті)."""
     w = []
@@ -154,9 +171,11 @@ def sheet_sanity(r):
                 w.append(f"hreflang {lang}: URL без слеша в кінці ({url})")
     if urlsplit(r["canonical"]).path not in ("", "/") and not r["canonical"].endswith("/"):
         w.append("canonical без слеша в кінці")
-    for host_url in [r["canonical"]] + [u for _, u in r["alternates"]]:
-        if urlsplit(host_url).netloc.lower() != r["domain"].lower():
-            w.append(f"інший хост у {host_url}")
+    own = _bare_host(r["domain"])
+    tag_urls = [r["canonical"]] + [u for _, u in r["alternates"]]
+    foreign = [u for u in tag_urls if _bare_host(urlsplit(u).netloc) != own]
+    if foreign and cross_domain(r) is None:      # змішані хости — схоже на помилку в ТЗ
+        w.append("інший хост у: " + ", ".join(dict.fromkeys(foreign)))
     langs = [l.lower() for l, _ in r["alternates"]]
     if len(langs) != len(set(langs)):
         w.append("повторюється hreflang у таблиці")
@@ -275,6 +294,7 @@ def run_checks(rows, opts=None, progress=None):
         res, issues = check_row(r, {"url": r["target"], "fetch": fetched[r["target"]]}, o, session)
         for w in sheet_sanity(r):
             issues.append((WARN, "дані в таблиці: " + w))
+        res["cross"] = cross_domain(r) or ""
         res["old"] = ""
         if r["page"] in old:
             res["old"] = old[r["page"]]
@@ -306,18 +326,18 @@ def write_report(results, path):
     ws.title = "Результат"
     ws.append(["Рядок", "№ задачі", "Тип", "Домен", "Сторінка (після змін)", "Результат", "Проблеми",
                "HTTP", "Canonical на сторінці", "Canonical за таблицею", "hreflang на сторінці",
-               "hreflang за таблицею", "Старий URL (J)", "Старий URL: відповідь"])
+               "hreflang за таблицею", "Старий URL (J)", "Старий URL: відповідь", "Теги на інший домен"])
     fills = {OK: "C6EFCE", WARN: "FFEB9C", FAIL: "FFC7CE"}
     for r, res, level, issues in results:
         ws.append([r["row"], r["task"], r["type"], r["domain"], r["target"], level,
                    "\n".join(f"{l}: {t}" for l, t in issues), res.get("status"),
                    res.get("canonical", ""), r["canonical"], res.get("hreflang", ""),
                    "; ".join(f"{l}={u}" for l, u in r["alternates"]),
-                   r["page"] if res["old"] else "", res["old"]])
+                   r["page"] if res["old"] else "", res["old"], res.get("cross", "")])
         ws.cell(ws.max_row, 6).fill = PatternFill("solid", fgColor=fills[level])
     for c in ws[1]:
         c.font = Font(bold=True)
-    for col, w in zip("ABCDEFGHIJKLMN", [7, 9, 15, 28, 45, 10, 70, 7, 42, 42, 60, 60, 40, 28]):
+    for col, w in zip("ABCDEFGHIJKLMNO", [7, 9, 15, 28, 45, 10, 70, 7, 42, 42, 60, 60, 40, 28, 26]):
         ws.column_dimensions[col].width = w
     for row in ws.iter_rows(min_row=2):
         for c in row:

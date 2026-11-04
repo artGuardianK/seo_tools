@@ -50,6 +50,7 @@ details summary{cursor:pointer;color:var(--mut)}
 .nav a.on{color:var(--ink);border-color:var(--acc);font-weight:600}
 .nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
 .nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
+.xdom{margin-top:3px;font-size:12px;color:var(--acc)}
 </style>
 </head>
 <body>
@@ -192,11 +193,12 @@ function draw(){
   const q=$('search').value.trim().toLowerCase();
   $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(!q||(x.r.domain+x.r.target).toLowerCase().includes(q)))
    .map(({x,i})=>{const first=x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">—</span>';
-    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.r.task)}</td><td>${esc(x.r.target)}<div class="hint">${esc(x.r.type)}</div></td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')
+    return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.r.task)}</td><td>${esc(x.r.target)}<div class="hint">${esc(x.r.type)}</div>${x.res.cross?`<div class="xdom" title="canonical і hreflang у ТЗ ведуть на інший домен — дроп або підклейка, це не помилка">🔗 теги на інший домен: <b>${esc(x.res.cross)}</b></div>`:''}</td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')
    ||'<tr><td colspan="4" class="hint">Нічого не знайдено</td></tr>';}
 function detail(x){
   const alt=(x.r.alternates||[]).map(([l,u])=>`<li>${esc(l)} → <code>${esc(u)}</code></li>`).join('');
   return `<div class="det">${x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе збігається з таблицею</b><br>'}
+   ${x.res.cross?`<p class="xdom" style="margin:0 0 10px">🔗 Усі теги в ТЗ ведуть на інший домен — <b>${esc(x.res.cross)}</b> (дроп або підклейка). Це не помилка: перевіряється лише, чи на сторінці стоїть саме те, що в ТЗ.</p>`:''}
    <b>Очікується</b><ul><li>HTTP 200</li><li>canonical → <code>${esc(x.r.canonical)}</code></li>${alt}</ul>
    <b>Знайдено на сторінці</b><ul><li>HTTP ${esc(x.res.status??'—')}</li><li>canonical → <code>${esc(x.res.canonical||'—')}</code></li><li>hreflang: <code>${esc(x.res.hreflang||'—')}</code></li></ul>
    ${x.res.old?`<b>Старий URL</b> <code>${esc(x.r.page)}</code> → ${esc(x.res.old)}`:''}</div>`;}
