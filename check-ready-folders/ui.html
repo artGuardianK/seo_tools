@@ -162,12 +162,13 @@ function srcSet(v,save){
   document.querySelectorAll('input[name=src]').forEach(r=>r.checked=r.value===v);
   $('src-file').hidden=v!=='file';$('src-gs').hidden=v!=='gsheet';
   if(save)fetch('/api/settings',{method:'POST',body:JSON.stringify({source:v})}).catch(()=>{});}
-document.querySelectorAll('input[name=src]').forEach(r=>r.onchange=()=>{srcSet(r.value,true);loaded=[];$('xl-info').textContent='';if(r.value==='gsheet'&&$('gs-url').value.trim())gsLoad()});
+const gsHint=()=>{if(!loaded.length&&$('src-file').hidden)$('xl-info').textContent='Натисніть «Оновити», щоб завантажити таблицю'};
+document.querySelectorAll('input[name=src]').forEach(r=>r.onchange=()=>{srcSet(r.value,true);loaded=[];$('xl-info').textContent='';gsHint()});
 async function gsLoad(){
   const url=$('gs-url').value.trim();if(!url){$('xl-info').innerHTML='<span class="err">Вставте посилання на Google Таблицю</span>';return}
   $('xl-info').textContent='Завантажую Google Таблицю…';$('gs-load').disabled=true;
   try{loaded=(await post('/api/gsheet',{url})).rows;
-    $('xl-info').textContent=`Прочитано рядків: ${loaded.length} · оновлено о ${new Date().toLocaleTimeString().slice(0,5)}`}
+    $('xl-info').textContent=`Прочитано рядків: ${loaded.length} · оновлено о ${new Date().toLocaleTimeString('uk-UA',{hour:'2-digit',minute:'2-digit'})}`}
   catch(e){loaded=[];$('xl-info').innerHTML=`<span class="err">${esc(e.message)}</span>`}
   $('gs-load').disabled=false}
 $('gs-load').onclick=gsLoad;
@@ -175,7 +176,7 @@ $('gs-url').addEventListener('keydown',e=>{if(e.key==='Enter')gsLoad()});
 fetch('/api/settings').then(r=>r.json()).then(st=>{
   if(st.gsheet_url)$('gs-url').value=st.gsheet_url;
   srcSet(st.source==='gsheet'?'gsheet':'file',false);
-  if(st.source==='gsheet'&&st.gsheet_url)gsLoad();}).catch(()=>{});
+  gsHint();}).catch(()=>{});
 $('load').onclick=()=>{
   if(!loaded.length){$('xl-info').innerHTML='<span class="err">Спершу виберіть файл або завантажте Google Таблицю</span>';return}
   const t=$('f-task').value.split(',').map(s=>s.trim()).filter(Boolean),d=$('f-dom').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean),ty=$('f-type').value;
