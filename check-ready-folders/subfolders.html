@@ -195,14 +195,16 @@ function showResults(){
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
   $('copy').disabled=!results.some(x=>x.exists);
   if(c.FAIL&&filter==='ALL')filter='FAIL';
-  document.querySelectorAll('.tchip').forEach(b=>{const t=b.dataset.t,n=t==='ALL'?results.length:results.filter(x=>x.type===t).length;
-    b.querySelector('.n')?.remove();b.insertAdjacentHTML('beforeend',`<span class="n">${n}</span>`)});
   draw();$('res-card').scrollIntoView({behavior:'smooth'});}
 
 function draw(){
   document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
   const q=$('search').value.trim().toLowerCase();
-  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&(!q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q)))
+  const passQ=x=>(!q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q));
+  const base=results.filter(x=>(filter==='ALL'||x.level===filter)&&passQ(x));   // статус + пошук, без типу
+  document.querySelectorAll('.tchip').forEach(b=>{const t=b.dataset.t,n=t==='ALL'?base.length:base.filter(x=>x.type===t).length;
+    b.querySelector('.n')?.remove();b.insertAdjacentHTML('beforeend',`<span class="n">${n}</span>`)});
+  $('tbody').innerHTML=results.map((x,i)=>({x,i})).filter(({x})=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||x.type===tfilter)&&passQ(x))
    .map(({x,i})=>{
     const first=(x.diag||[]).length?`<b class="nf">${esc(x.issues[0][1])}</b>`:x.issues.length?esc(x.issues[0][1])+(x.issues.length>1?` <span class="hint">(+${x.issues.length-1})</span>`:''):'<span class="hint">проблем не знайдено</span>';
     if(mode==='pages'){
