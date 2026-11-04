@@ -766,6 +766,7 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
                     tc = load_ctx(th, dict(o, scheme=t.scheme or o["scheme"]))
                     row = check_folder(tc, seg[0].lower(), 0, "підклейка з %s (%s)" % (h, c.glue_how), o,
                                        classify(th, seg[0]) or "", donors=[c.root])
+                    row["glue_from"] = [h, c.glue_how]      # донор, з якого знайдено (навіть якщо підклейка зламана)
                     return [row]
                 return [_blank(h, c.root, "WARN", "пошук", "головна веде на інший домен без підпапки: %s"
                                % c.glue_to)]
@@ -802,6 +803,8 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
         m = merged[k]
         if r["source"] not in m["source"]:
             m["source"] += "; " + r["source"]
+        if r.get("glue_from") and not m.get("glue_from"):
+            m["glue_from"] = r["glue_from"]
         known = set(g["url"] for g in m["glue"])
         m["glue"] += [g for g in r["glue"] if g["url"] not in known]
         m["issues"] = [i for i in m["issues"] if not i[1].startswith("hreflang підпапки веде на")] + \
@@ -820,8 +823,17 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
 
     for r in rows:
         donors = [g for g in r.get("glue", []) if g["state"] == "підклейка"]
-        r["type"] = "підклейка" if donors else ("підпапка" if r["folder"] and r["exists"] else "не знайдено")
         r["donors"] = ["%s (%s)" % (g["donor"], ", ".join(g["back"])) for g in donors]
+        gf = r.get("glue_from")
+        if gf and not any(g["donor"] == norm_host(gf[0]) for g in donors):
+            r["donors"].append("%s (%s)" % (gf[0], gf[1]))
+        r["glue_broken"] = bool(r["donors"]) and not r["exists"]
+        if r["donors"]:
+            r["type"] = "підклейка"                 # у т.ч. зламана: донор веде сюди, але сторінка не працює
+        elif r["folder"]:
+            r["type"] = "підпапка"                  # підпапка зі списку чи знайдена (може бути з FAIL)
+        else:
+            r["type"] = "не знайдено"               # на сайті немає ні підпапки, ні підклейки
     rows.sort(key=lambda r: (r["domain"], r["folder"]))
     return rows
 
