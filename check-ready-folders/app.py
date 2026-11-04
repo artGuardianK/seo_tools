@@ -29,6 +29,37 @@ JOBS = {}
 SUB_JOBS = {}
 
 
+SETTINGS = os.path.join(HERE, "settings.json")      # локальні налаштування (посилання на Google Таблицю)
+
+
+def load_settings():
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:  # noqa
+        return {}
+
+
+def save_settings(upd):
+    cur = load_settings()
+    cur.update(upd)
+    with open(SETTINGS, "w", encoding="utf-8") as f:
+        json.dump(cur, f, ensure_ascii=False, indent=2)
+    return cur
+
+
+def rows_from_xlsx(data):
+    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
+        f.write(data)
+    try:
+        rows = cf.read_rows(f.name, None)
+    finally:
+        os.remove(f.name)
+    for r in rows:
+        r["target"] = cf.target_url(r["page"], r["folder"])
+    return rows
+
+
 def load_presets():
     try:
         with open(os.path.join(HERE, "presets.json"), encoding="utf-8") as f:
@@ -128,6 +159,8 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/rank/bookmarklet.txt":
             with open(os.path.join(RES, "rank-bookmarklet.txt"), "rb") as f:
                 return self._send(200, f.read(), "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+        if u.path == "/api/settings":
+            return self._send(200, load_settings())
         if u.path == "/api/presets":
             return self._send(200, load_presets())
         if u.path == "/api/job":
@@ -155,16 +188,21 @@ class H(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         try:
             if u.path == "/api/parse":
-                with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
-                    f.write(self._body())
                 try:
-                    rows = cf.read_rows(f.name, None)
-                finally:
-                    os.remove(f.name)
-                for r in rows:
-                    r["target"] = cf.target_url(r["page"], r["folder"])
-                return self._send(200, {"rows": rows})
+                    return self._send(200, {"rows": rows_from_xlsx(self._body())})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             d = json.loads(self._body() or b"{}")
+            if u.path == "/api/settings":
+                return self._send(200, save_settings({k: d[k] for k in ("gsheet_url", "source") if k in d}))
+            if u.path == "/api/gsheet":
+                link = (d.get("url") or "").strip()
+                try:
+                    rows = rows_from_xlsx(cf.download_gsheet(link))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                save_settings({"gsheet_url": link, "source": "gsheet"})
+                return self._send(200, {"rows": rows})
             if u.path == "/api/quit":
                 self._send(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

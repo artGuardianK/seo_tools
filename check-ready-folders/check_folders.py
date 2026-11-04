@@ -105,16 +105,60 @@ def probe_old(url, session, timeout):
         return f"error: {type(e).__name__}"
 
 
+# ───────────────────────── Google Таблиця за посиланням ─────────────────────────
+GSHEET_HELP = ("Google не віддав таблицю. Відкрийте доступ: «Налаштування доступу» → «Усі, хто має посилання» → "
+               "«Читач» (або «Файл» → «Поділитися» → «Опублікувати в інтернеті»), і спробуйте ще раз.")
+
+
+def gsheet_export_url(link):
+    """Посилання на Google Таблицю -> URL вивантаження xlsx."""
+    link = (link or "").strip()
+    m = re.search(r"docs\.google\.com/spreadsheets/d/e/([\w-]+)", link)       # опублікована
+    if m:
+        return f"https://docs.google.com/spreadsheets/d/e/{m.group(1)}/pub?output=xlsx"
+    m = re.search(r"docs\.google\.com/spreadsheets/d/([\w-]+)", link)
+    if m:
+        return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/export?format=xlsx"
+    raise ValueError("Це не схоже на посилання на Google Таблицю (очікується docs.google.com/spreadsheets/d/…)")
+
+
+def download_gsheet(link, timeout=30):
+    url = gsheet_export_url(link)
+    try:
+        r = requests.get(url, timeout=timeout, allow_redirects=True,
+                         headers={"User-Agent": "Mozilla/5.0 (compatible; folder-check/1.0)"})
+    except requests.RequestException as e:
+        raise ValueError(f"Не вдалося завантажити Google Таблицю: {type(e).__name__}") from None
+    if r.status_code in (401, 403, 404) or not r.content.startswith(b"PK"):
+        raise ValueError(GSHEET_HELP + (f" (HTTP {r.status_code})" if r.status_code != 200 else ""))
+    return r.content
+
+
 # ───────────────────────── читання таблиці ─────────────────────────
-def read_rows(path, sheet):
-    wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb[sheet] if sheet else wb.worksheets[0]
-    head = {str(c.value).strip(): i for i, c in enumerate(ws[1]) if c.value}
+def _need_cols():
     need = [HEADERS[k] for k in ("id", "type", "domain", "page", "folder", "canonical")]
-    need += [x for pair in HEADERS["hl"] for x in pair]
+    return need + [x for pair in HEADERS["hl"] for x in pair]
+
+
+def read_rows(path, sheet):
+    """Без назви аркуша береться перший аркуш, на якому є всі потрібні колонки
+    (Google Таблиця вивантажується всією книгою)."""
+    wb = openpyxl.load_workbook(path, data_only=True)
+    need = _need_cols()
+
+    def head_of(w):
+        first = list(w.iter_rows(max_row=1))
+        return {str(c.value).strip(): i for i, c in enumerate(first[0]) if c.value} if first else {}
+
+    if sheet:
+        ws = wb[sheet]
+    else:
+        ws = next((w for w in wb.worksheets if all(h in head_of(w) for h in need)), wb.worksheets[0])
+    head = head_of(ws)
     missing = [h for h in need if h not in head]
     if missing:
-        sys.exit(f"У таблиці немає колонок: {missing}")
+        raise ValueError(f"У таблиці немає колонок: {missing}"
+                         + ("" if sheet else f" (переглянуто аркуші: {', '.join(w.title for w in wb.worksheets)})"))
 
     def val(row, name):
         v = row[head[name]]
@@ -368,7 +412,17 @@ def main():
     ap.add_argument("-v", "--verbose", action="store_true", help="друкувати і OK-рядки")
     args = ap.parse_args()
 
-    rows = filter_rows(read_rows(args.xlsx, args.sheet), args.task, args.domain, args.type)
+    src = args.xlsx
+    if re.match(r"^https?://", src):
+        import tempfile
+        tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
+        tmp.write(download_gsheet(src))
+        tmp.close()
+        src = tmp.name
+    try:
+        rows = filter_rows(read_rows(src, args.sheet), args.task, args.domain, args.type)
+    except ValueError as e:
+        sys.exit(str(e))
     if not rows:
         sys.exit("Немає рядків для перевірки")
     results = run_checks(rows, dict(workers=args.workers, timeout=args.timeout, retries=args.retries,

@@ -51,6 +51,11 @@ details summary{cursor:pointer;color:var(--mut)}
 .nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
 .nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
 .xdom{margin-top:3px;font-size:12px;color:var(--acc)}
+.srcsw{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 10px;font-size:13px}
+.srcsw label{display:flex;gap:6px;align-items:center;cursor:pointer;font-weight:400;margin:0}
+.srcsw input{width:auto;margin:0;padding:0;flex:none}
+.srcsw label{white-space:nowrap;color:var(--ink)}
+#src-gs{grid-column:span 2}
 </style>
 </head>
 <body>
@@ -61,13 +66,15 @@ details summary{cursor:pointer;color:var(--mut)}
 
 <div class="card">
   <div class="tabs">
-    <button class="tab on" data-t="xl">З таблиці xlsx</button>
+    <button class="tab on" data-t="xl">З таблиці</button>
     <button class="tab" data-t="new">Нова задача</button>
   </div>
 
   <div id="t-xl">
+    <div class="srcsw"><label><input type="radio" name="src" value="file" checked> Файл xlsx</label><label><input type="radio" name="src" value="gsheet"> Google Таблиця за посиланням</label></div>
     <div class="grid">
-      <div><label>Файл чеклисту (.xlsx)</label><input type="file" id="file" accept=".xlsx"></div>
+      <div id="src-file"><label>Файл чеклисту (.xlsx)</label><input type="file" id="file" accept=".xlsx"></div>
+      <div id="src-gs" hidden><label>Посилання на Google Таблицю</label><div style="display:flex;gap:6px"><input id="gs-url" placeholder="https://docs.google.com/spreadsheets/d/…" style="flex:1;min-width:0"><button class="btn" id="gs-load" type="button" title="Завантажити свіжу версію таблиці">Оновити</button></div></div>
       <div><label>№ задачі (через кому)</label><input id="f-task" placeholder="2878, 2877"></div>
       <div><label>Домен (через кому)</label><input id="f-dom" placeholder="example.com"></div>
       <div><label>Тип</label><select id="f-type"><option value="">Усі</option><option>створення папки</option><option>зміна папки</option></select></div>
@@ -151,7 +158,26 @@ $('file').onchange=async()=>{
   const f=$('file').files[0];if(!f)return;$('xl-info').textContent='Читаю…';
   try{loaded=(await post('/api/parse',await f.arrayBuffer(),true)).rows;
     $('xl-info').textContent=`Прочитано рядків: ${loaded.length}`;}catch(e){$('xl-info').innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+function srcSet(v,save){
+  document.querySelectorAll('input[name=src]').forEach(r=>r.checked=r.value===v);
+  $('src-file').hidden=v!=='file';$('src-gs').hidden=v!=='gsheet';
+  if(save)fetch('/api/settings',{method:'POST',body:JSON.stringify({source:v})}).catch(()=>{});}
+document.querySelectorAll('input[name=src]').forEach(r=>r.onchange=()=>{srcSet(r.value,true);loaded=[];$('xl-info').textContent='';if(r.value==='gsheet'&&$('gs-url').value.trim())gsLoad()});
+async function gsLoad(){
+  const url=$('gs-url').value.trim();if(!url){$('xl-info').innerHTML='<span class="err">Вставте посилання на Google Таблицю</span>';return}
+  $('xl-info').textContent='Завантажую Google Таблицю…';$('gs-load').disabled=true;
+  try{loaded=(await post('/api/gsheet',{url})).rows;
+    $('xl-info').textContent=`Прочитано рядків: ${loaded.length} · оновлено о ${new Date().toLocaleTimeString().slice(0,5)}`}
+  catch(e){loaded=[];$('xl-info').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+  $('gs-load').disabled=false}
+$('gs-load').onclick=gsLoad;
+$('gs-url').addEventListener('keydown',e=>{if(e.key==='Enter')gsLoad()});
+fetch('/api/settings').then(r=>r.json()).then(st=>{
+  if(st.gsheet_url)$('gs-url').value=st.gsheet_url;
+  srcSet(st.source==='gsheet'?'gsheet':'file',false);
+  if(st.source==='gsheet'&&st.gsheet_url)gsLoad();}).catch(()=>{});
 $('load').onclick=()=>{
+  if(!loaded.length){$('xl-info').innerHTML='<span class="err">Спершу виберіть файл або завантажте Google Таблицю</span>';return}
   const t=$('f-task').value.split(',').map(s=>s.trim()).filter(Boolean),d=$('f-dom').value.split(',').map(s=>s.trim().toLowerCase()).filter(Boolean),ty=$('f-type').value;
   const rows=loaded.filter(r=>(!t.length||t.includes(r.task))&&(!d.length||d.includes(r.domain.toLowerCase()))&&(!ty||r.type===ty));
   queue=rows;renderQueue();$('xl-info').textContent=`У чергу додано: ${rows.length} із ${loaded.length}`;};
