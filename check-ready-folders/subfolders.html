@@ -195,7 +195,7 @@ function showResults(){
   const c={OK:0,WARN:0,FAIL:0};results.forEach(x=>c[x.level]++);
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
   $('copy').disabled=!results.some(x=>x.exists);
-  if(c.FAIL&&filter==='ALL')filter='FAIL';
+  filter='ALL';tfilter='ALL';document.querySelectorAll('.tchip').forEach(b=>b.classList.toggle('on',b.dataset.t==='ALL'));
   draw();$('res-card').scrollIntoView({behavior:'smooth'});}
 
 function draw(){
