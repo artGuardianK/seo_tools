@@ -290,6 +290,26 @@ def check_row(r, page, args, session):
     return res, issues
 
 
+def check_old_row(r, f, new):
+    """Стара адреса після зміни папки: очікується, що її видалено (404/410) або вона редіректить на нову."""
+    res = {"url": r["target"], "status": f["status"], "canonical": "", "hreflang": "", "old": "", "cross": "",
+           "old_row": True, "new": new, "note": ""}
+    issues = []
+    if f["error"]:
+        issues.append((FAIL, f"стара URL не завантажилась: {f['error']}"))
+    elif f["chain"] and norm_url(f["final"]) == norm_url(new):
+        res["note"] = f"↪ стара URL редіректить на нову ({f['chain'][0][0]})"
+    elif f["status"] in (404, 410):
+        res["note"] = f"🗑 стара URL видалена ({f['status']})"
+    elif f["status"] == 200 and not f["chain"]:
+        issues.append((WARN, "стара URL досі відкривається (HTTP 200), очікувалось видалення"))
+    elif f["chain"]:
+        issues.append((WARN, f"стара URL редіректить на {f['final']} (HTTP {f['status']}), а не на нову {new}"))
+    else:
+        issues.append((WARN, f"стара URL віддає HTTP {f['status']}"))
+    return res, issues
+
+
 def urljoin_safe(base, href):
     from urllib.parse import urljoin
     return urljoin(base, href) if href else ""
@@ -333,8 +353,20 @@ def run_checks(rows, opts=None, progress=None):
         fetched = dict(zip(urls, ex.map(f_new, urls)))
         old = dict(zip(old_urls, ex.map(f_old, old_urls)))
 
+    # «зміна папки»: старі адреси (звідки перенесли папку) -> нова адреса в тій самій задачі
+    moved = {}
+    for r in rows:
+        if r["type"] == "зміна папки" and r["folder"] and norm_url(r["page"]) != norm_url(r["target"]):
+            moved[(r["task"], norm_url(r["page"]))] = r["target"]
+
     results = []
     for r in rows:
+        new = moved.get((r["task"], norm_url(r["target"])))
+        if new and norm_url(new) != norm_url(r["target"]):         # рядок зі СТАРОЮ адресою
+            res, issues = check_old_row(r, fetched[r["target"]], new)
+            level = FAIL if any(l == FAIL for l, _ in issues) else WARN if issues else OK
+            results.append((r, res, level, issues))
+            continue
         res, issues = check_row(r, {"url": r["target"], "fetch": fetched[r["target"]]}, o, session)
         for w in sheet_sanity(r):
             issues.append((WARN, "дані в таблиці: " + w))
@@ -374,7 +406,7 @@ def write_report(results, path):
     fills = {OK: "C6EFCE", WARN: "FFEB9C", FAIL: "FFC7CE"}
     for r, res, level, issues in results:
         ws.append([r["row"], r["task"], r["type"], r["domain"], r["target"], level,
-                   "\n".join(f"{l}: {t}" for l, t in issues), res.get("status"),
+                   "\n".join(f"{l}: {t}" for l, t in issues) or res.get("note", ""), res.get("status"),
                    res.get("canonical", ""), r["canonical"], res.get("hreflang", ""),
                    "; ".join(f"{l}={u}" for l, u in r["alternates"]),
                    r["page"] if res["old"] else "", res["old"], res.get("cross", "")])
