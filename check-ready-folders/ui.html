@@ -57,6 +57,11 @@ details summary{cursor:pointer;color:var(--mut)}
 .srcsw label{white-space:nowrap;color:var(--ink)}
 #src-gs{grid-column:span 2}
 .oldok{margin-top:3px;font-size:12px;color:var(--ok)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:50;
+  background:var(--ink);color:var(--card);padding:10px 16px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);
+  transition:opacity .2s,transform .2s;max-width:calc(100vw - 32px)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.btn.done{border-color:var(--ok)!important;color:var(--ok)!important}
 </style>
 </head>
 <body>
@@ -121,6 +126,8 @@ details summary{cursor:pointer;color:var(--mut)}
 
 <div class="card" id="res-card" hidden>
   <div class="row"><b>Результат</b><span id="sum"></span><span class="sp"></span>
+    <button class="btn" id="copy-dom" title="Домени з показаних рядків, без повторів">Скопіювати домени</button>
+    <button class="btn" id="copy-url" title="URL з колонки «Сторінка» для показаних рядків">Скопіювати сторінки</button>
     <button class="btn" id="rerun">Перевірити ще раз FAIL/WARN</button>
     <a class="btn" id="dl" style="text-decoration:none;display:inline-block">Завантажити .xlsx</a></div>
   <div class="row" style="margin:10px 0">
@@ -216,6 +223,24 @@ function showResults(){
   $('rerun').disabled=!(c.WARN+c.FAIL);
   filter='ALL';
   draw();$('res-card').scrollIntoView({behavior:'smooth'});}
+function shownTz(){const q=$('search').value.trim().toLowerCase();
+  return results.filter(x=>(filter==='ALL'||x.level===filter)&&(!q||(x.r.domain+x.r.target).toLowerCase().includes(q)))}
+function toast(msg){let t=document.getElementById('toast');
+  if(!t){t=document.createElement('div');t.id='toast';t.className='toast';t.setAttribute('role','status');document.body.appendChild(t)}
+  t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+function flash(btn){if(!btn._orig)btn._orig=btn.textContent;btn.textContent='✓ Скопійовано';btn.classList.add('done');
+  clearTimeout(btn._h);btn._h=setTimeout(()=>{btn.textContent=btn._orig;btn.classList.remove('done')},1500)}
+async function toClip(t){try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}}
+function hostOf(u){try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}}
+async function copyTz(kind,btn){
+  const sel=shownTz();
+  const list=kind==='dom'?[...new Set(sel.map(x=>(x.r.domain||hostOf(x.r.target)).trim().toLowerCase()).filter(Boolean))]
+                         :[...new Set(sel.map(x=>x.r.target).filter(Boolean))];
+  if(!list.length){toast('Немає що копіювати');return}
+  await toClip(list.join('\n'));flash(btn);
+  toast(`Скопійовано ${list.length} ${kind==='dom'?'доменів':'сторінок'}${sel.length<results.length?' (за поточними фільтрами)':''}`)}
+$('copy-dom').onclick=()=>copyTz('dom',$('copy-dom'));
+$('copy-url').onclick=()=>copyTz('url',$('copy-url'));
 function draw(){
   document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
   const q=$('search').value.trim().toLowerCase();
