@@ -834,6 +834,16 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
             r["type"] = "підпапка"                  # підпапка зі списку чи знайдена (може бути з FAIL)
         else:
             r["type"] = "не знайдено"               # на сайті немає ні підпапки, ні підклейки
+    # кілька робочих підпапок на одному домені
+    per = {}
+    for r in rows:
+        if r["folder"] and r["exists"]:
+            per.setdefault(r["domain"], []).append(r["folder"])
+    for r in rows:
+        fs = per.get(r["domain"], [])
+        r["multi"] = len(fs) if r["folder"] and r["exists"] and len(fs) > 1 else 0
+        r["siblings"] = sorted(fs) if r["multi"] else []
+        r["main"] = bool(r["multi"]) and "головна → canonical" in r["source"]
     rows.sort(key=lambda r: (r["domain"], r["folder"]))
     return rows
 
@@ -850,7 +860,7 @@ def write_report(rows, parsed, path):
     ws = wb.active
     ws.title = "Підпапки"
     head = ["Статус", "Тип", "Донор", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
-            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка"]
+            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка", "Підпапок на домені"]
     ws.append(head)
     for r in rows:
         ws.append([r["level"], r.get("type", ""), "\n".join(r.get("donors", [])) or "", r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
@@ -859,7 +869,9 @@ def write_report(rows, parsed, path):
                    ("\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—")
                    + "".join("\n  %s: %s" % (k, v) for k, v in r.get("diag") or []),
                    r.get("brand", ""), r.get("brand_src", ""),
-                   "\n".join(glue_text(g) for g in r.get("glue", [])) or "—"])
+                   "\n".join(glue_text(g) for g in r.get("glue", [])) or "—",
+                   ("%d: %s%s" % (r["multi"], ", ".join(r["siblings"]), " (ця — основна)" if r.get("main") else ""))
+                   if r.get("multi") else ""])
         c = ws.cell(row=ws.max_row, column=1)
         c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
         c.font = Font(bold=True)
@@ -868,7 +880,7 @@ def write_report(rows, parsed, path):
             ws.cell(row=ws.max_row, column=2).font = Font(bold=True)
         for col in (3, 14, 17):
             ws.cell(row=ws.max_row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
-    for col, w in zip("ABCDEFGHIJKLMNOPQ", (9, 12, 30, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50)):
+    for col, w in zip("ABCDEFGHIJKLMNOPQR", (9, 12, 30, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50, 30)):
         ws.column_dimensions[col].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
