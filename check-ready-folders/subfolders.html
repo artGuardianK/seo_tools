@@ -85,6 +85,12 @@ td.ttl{color:var(--mut);font-size:13px;word-break:break-word}
 .btn.done{border-color:var(--ok)!important;color:var(--ok)!important}
 #o-probe{width:auto;margin:2px 0 0;padding:0;flex:none}
 label.sub-only{align-items:flex-start!important;line-height:1.4}
+.cpbar{display:flex;flex-wrap:wrap;gap:6px 10px;margin:0 0 10px}
+.cpi{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 8px;border:1px solid var(--line);border-radius:7px;background:var(--card);font-size:12px}
+.cpi code{border:0;background:none;padding:0;font-size:12px}
+.cp{border:0;background:none;color:var(--mut);cursor:pointer;font-size:13px;line-height:1;padding:3px 5px;border-radius:5px}
+.cp:hover{color:var(--acc);background:var(--bg)}
+.cp.ok{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -235,11 +241,22 @@ function glueTxt(g){const via=(g.back||[]).join(', ')||'—';
   return `<b>${esc(g.donor)}</b>: ${esc(g.state)}`}
 function glueTag(x){const d=(x.glue||[]).filter(g=>g.state==='підклейка').map(g=>g.donor);
   return d.length?`<span class="glue" title="Підклеєно з ${esc(d.join(', '))}">🔗 ${esc(d.join(', '))}</span>`:''}
+function cpChip(label,val){return val?`<span class="cpi"><span class="hint">${label}</span> <code>${esc(val)}</code><button class="cp" type="button" data-c="${esc(val)}" title="Скопіювати">⧉</button></span>`:''}
+function cpBar(x){
+  const host=x.domain||(()=>{try{return new URL(x.url).hostname}catch(e){return ''}})();
+  const items=[cpChip('домен',host)];
+  if(mode==='pages')items.push(cpChip('URL',x.url));
+  else if(x.folder)items.push(cpChip('підпапка',host+'/'+x.folder));
+  (x.donors||[]).forEach(d=>items.push(cpChip('донор',String(d).split(' ')[0])));
+  return `<div class="cpbar">${items.join('')}</div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest('.cp');if(!b)return;e.stopPropagation();
+  await toClip(b.dataset.c);b.textContent='✓';b.classList.add('ok');clearTimeout(b._h);b._h=setTimeout(()=>{b.textContent='⧉';b.classList.remove('ok')},1200);
+  toast('Скопійовано: '+b.dataset.c)});
 function detailPage(x){
   const iss=x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Проблем не знайдено</b><br>';
   const kv=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`, c=v=>v?`<code>${esc(v)}</code>`:'<span class="hint">немає</span>', t=v=>v?esc(v):'<span class="hint">немає</span>';
   const ch=(x.chain||[]);
-  return `<div class="det">${iss}
+  return `<div class="det">${cpBar(x)}${iss}
    ${(x.out||[]).length?'<b>Веде на інший домен</b><ul>'+x.out.map(o=>`<li><a href="${esc(o.to)}" target="_blank" rel="noopener"><code>${esc(o.to)}</code></a> · ${esc(o.how)}${o.state?` · <span class="hint">${esc(o.state)}</span>`:''}</li>`).join('')+'</ul>':''}
    <b>Сторінка</b> <a href="${esc(x.url)}" target="_blank" rel="noopener" class="hint">відкрити</a>
    <dl class="kv">
@@ -253,13 +270,13 @@ function detailPage(x){
    </dl></div>`;}
 function detail(x){
   if(mode==='pages')return detailPage(x);
-  if((x.diag||[]).length)return `<div class="det"><div class="nf big">${esc(x.issues[0][1])}</div>
+  if((x.diag||[]).length)return `<div class="det">${cpBar(x)}<div class="nf big">${esc(x.issues[0][1])}</div>
    <b>Що віддала головна</b> <a href="${esc(x.url)}" target="_blank" rel="noopener" class="hint">відкрити</a>
    <dl class="diag">${x.diag.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
    ${x.hint?`<p class="hint" style="margin:8px 0 0">${esc(x.hint)}</p>`:''}</div>`;
   const iss=x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':'<b>Усе гаразд</b><br>';
-  if(!x.url)return `<div class="det">${iss}</div>`;
-  return `<div class="det">${iss}<b>Сторінка</b><ul>
+  if(!x.url)return `<div class="det">${cpBar(x)}${iss}</div>`;
+  return `<div class="det">${cpBar(x)}${iss}<b>Сторінка</b><ul>
    <li><a href="${esc(x.url)}" target="_blank" rel="noopener"><code>${esc(x.url)}</code></a></li>
    <li>HTTP ${esc(x.status??'—')}${x.final_url&&x.final_url!==x.url?` → <code>${esc(x.final_url)}</code>`:''}</li>
    ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li>`:''}</ul>${(x.glue||[]).length?'<b>Підклейка</b><ul>'+x.glue.map(g=>`<li>${glueTxt(g)} <a href="${esc(g.url)}" target="_blank" rel="noopener" class="hint">відкрити</a></li>`).join('')+'</ul>':''}</div>`;}
