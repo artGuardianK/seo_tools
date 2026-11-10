@@ -186,8 +186,10 @@ function renderPreview(p){
   let h=`<div class="hint">Доменів: <b>${t.hosts}</b> · підпапок до перевірки: <b>${t.folders}</b> (сторінок у них: ${t.kept}) · відфільтровано сторінок: <b>${t.dropped}</b>`
     +(t.bare?` · доменів без шляху (підпапки шукатимемо на сайті): <b>${t.bare}</b>`:'')
     +(t.invalid?` · пропущено рядків, що не схожі на URL: ${t.invalid}`:'')+`</div>`;
-  const rows=p.hosts.map(x=>`<tr><td>${esc(x.host)}</td><td>${x.folders.length?x.folders.map(f=>`<span class="tag">${esc(f.folder)} <span class="hint">${f.pages}${f.why?` · ${esc(f.why)}`:''}</span></span>`).join(' '):'<span class="hint">підпапок у списку немає</span>'}</td><td class="hint">${x.dropped}</td></tr>`)
-    .concat(p.bare.map(h=>`<tr><td>${esc(h)}</td><td><span class="hint">лише домен — підпапки шукатимемо на сайті</span></td><td class="hint">—</td></tr>`));
+  const hrow=x=>`<tr><td>${esc(x.host)}</td><td>${x.folders.length?x.folders.map(f=>`<span class="tag">${esc(f.folder)} <span class="hint">${f.pages}${f.why?` · ${esc(f.why)}`:''}</span></span>`).join(' '):'<span class="hint">підпапок у списку немає</span>'}</td><td class="hint">${x.dropped}</td></tr>`;
+  const brow=h=>`<tr><td>${esc(h)}</td><td><span class="hint">лише домен — підпапки шукатимемо на сайті</span></td><td class="hint">—</td></tr>`;
+  const H=Object.fromEntries(p.hosts.map(x=>[x.host,x])),B=new Set(p.bare);
+  const rows=(p.order||[...p.hosts.map(x=>x.host),...p.bare]).map(h=>H[h]?hrow(H[h]):B.has(h)?brow(h):'').filter(Boolean);
   $('pv').innerHTML=h+(rows.length?`<table style="margin-top:8px"><thead><tr><th>Домен</th><th>Підпапки (сторінок у списку)</th><th style="width:110px">Відкинуто</th></tr></thead><tbody>${rows.join('')}</tbody></table>`:'');}
 
 $('preview').onclick=async()=>{$('err').textContent='';

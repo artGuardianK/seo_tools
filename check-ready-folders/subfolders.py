@@ -179,6 +179,7 @@ def parse_input(text, folders=None):
     other = Counter()          # host -> сторінок поза підпапками (відфільтровано)
     bare = []                  # хости, у яких є лише домен/головна
     seen = set()
+    order, order_set = [], set()
     invalid = 0
     for tok in re.split(r"[\s,;]+", text or ""):
         tok = tok.strip().strip("'\"<>()[]")
@@ -195,6 +196,9 @@ def parse_input(text, folders=None):
         if key in seen:
             continue
         seen.add(key)
+        if host not in order_set:          # порядок, у якому домени вставлено
+            order_set.add(host)
+            order.append(host)
         if not segs:
             bare.append(host)
             continue
@@ -208,17 +212,18 @@ def parse_input(text, folders=None):
             if "." not in first:
                 unmatched.setdefault(host, Counter())[first] += 1
     page_hosts = set(folder_pages) | set(other)
-    bare_only = sorted({h for h in bare if h not in page_hosts})
-    targets = sorted((h, f, n) for h, c in folder_pages.items() for f, n in c.items())
-    nofolder = {h: other[h] for h in other if h not in folder_pages}
+    bare_only = [h for h in order if h in set(bare) and h not in page_hosts]
+    targets = [(h, f, n) for h in order for f, n in folder_pages.get(h, Counter()).items()]
+    nofolder = {h: other[h] for h in order if h in other and h not in folder_pages}
     hosts = []
-    for h in sorted(page_hosts):
+    for h in [h for h in order if h in page_hosts]:
         c = folder_pages.get(h, Counter())
         hosts.append({"host": h, "brand": brand_of(h),
-                      "folders": [{"folder": f, "pages": n, "why": why.get((h, f), "")} for f, n in sorted(c.items())],
+                      "folders": [{"folder": f, "pages": n, "why": why.get((h, f), "")} for f, n in c.items()],
                       "dropped": other.get(h, 0)})
     return {
         "targets": [list(t) for t in targets],
+        "order": order,
         "unmatched": {h: [s for s, _ in c.most_common(PROBE_LIMIT)] for h, c in unmatched.items()},
         "unmatched_pages": {h: dict(c.most_common(PROBE_LIMIT)) for h, c in unmatched.items()},
         "bare": bare_only,
@@ -844,7 +849,12 @@ def run(parsed, opts=None, guesses=None, extra=None, progress=None):
         r["multi"] = len(fs) if r["folder"] and r["exists"] and len(fs) > 1 else 0
         r["siblings"] = sorted(fs) if r["multi"] else []
         r["main"] = bool(r["multi"]) and "головна → canonical" in r["source"]
-    rows.sort(key=lambda r: (r["domain"], r["folder"]))
+    pos = {h: i for i, h in enumerate(parsed.get("order", []))}
+
+    def where(r):                          # місце в списку користувача (для підклейки — місце донора)
+        src = (r.get("glue_from") or [None])[0]
+        return pos.get(src, pos.get(r["domain"], len(pos)))
+    rows.sort(key=where)                   # стабільне сортування: порядок як у вставленому списку
     return rows
 
 
