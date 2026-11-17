@@ -290,6 +290,25 @@ def check_row(r, page, args, session):
     return res, issues
 
 
+def check_delete_row(r, f):
+    """«Видалити папку»: сторінка має віддавати 404/410 (або редіректити кудись)."""
+    res = {"url": r["target"], "status": f["status"], "canonical": "", "hreflang": "", "old": "", "cross": "",
+           "del_row": True, "note": ""}
+    issues = []
+    if f["error"]:
+        issues.append((FAIL, f"сторінка не завантажилась: {f['error']}"))
+    elif f["status"] in (404, 410) and not f["chain"]:
+        res["note"] = f"🗑 папку видалено ({f['status']})"
+    elif f["chain"]:
+        res["note"] = f"↪ папка редіректить ({f['chain'][0][0]}) на {f['final']}" + \
+            (f", там HTTP {f['status']}" if f["status"] != 200 else "")
+    elif f["status"] == 200:
+        issues.append((FAIL, "папку не видалено: сторінка досі відкривається (HTTP 200), очікується 404/410"))
+    else:
+        issues.append((WARN, f"сторінка віддає HTTP {f['status']} (очікується 404/410)"))
+    return res, issues
+
+
 def check_old_row(r, f, new):
     """Стара адреса після зміни папки: очікується, що її видалено (404/410) або вона редіректить на нову."""
     res = {"url": r["target"], "status": f["status"], "canonical": "", "hreflang": "", "old": "", "cross": "",
@@ -361,6 +380,11 @@ def run_checks(rows, opts=None, progress=None):
 
     results = []
     for r in rows:
+        if r["type"].strip().lower() == "видалити папку":           # очікується 404/410 або редірект
+            res, issues = check_delete_row(r, fetched[r["target"]])
+            level = FAIL if any(l == FAIL for l, _ in issues) else WARN if issues else OK
+            results.append((r, res, level, issues))
+            continue
         new = moved.get((r["task"], norm_url(r["target"])))
         if new and norm_url(new) != norm_url(r["target"]):         # рядок зі СТАРОЮ адресою
             res, issues = check_old_row(r, fetched[r["target"]], new)

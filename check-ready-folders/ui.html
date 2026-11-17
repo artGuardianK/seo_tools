@@ -83,7 +83,7 @@ details summary{cursor:pointer;color:var(--mut)}
       <div id="src-gs" hidden><label>Посилання на Google Таблицю</label><div style="display:flex;gap:6px"><input id="gs-url" placeholder="https://docs.google.com/spreadsheets/d/…" style="flex:1;min-width:0"><button class="btn" id="gs-load" type="button" title="Завантажити свіжу версію таблиці">Оновити</button></div></div>
       <div><label>№ задачі (через кому)</label><input id="f-task" placeholder="2878, 2877"></div>
       <div><label>Домен (через кому)</label><input id="f-dom" placeholder="example.com"></div>
-      <div><label>Тип</label><select id="f-type"><option value="">Усі</option><option>створення папки</option><option>зміна папки</option></select></div>
+      <div><label>Тип</label><select id="f-type"><option value="">Усі</option><option>створення папки</option><option>зміна папки</option><option>видалити папку</option></select></div>
     </div>
     <div class="row" style="margin-top:10px"><button class="btn" id="load">Додати в чергу</button><span class="hint" id="xl-info"></span></div>
   </div>
@@ -249,6 +249,8 @@ function draw(){
     return `<tr class="res" onclick="tog(${i})"><td><span class="badge ${x.level}">${x.level}</span></td><td>${esc(x.r.task)}</td><td>${esc(x.r.target)}<div class="hint">${esc(x.r.type)}${x.res.old_row?' · стара адреса':''}</div>${x.res.note?`<div class="oldok">${esc(x.res.note)}</div>`:''}${x.res.cross?`<div class="xdom" title="canonical і hreflang у ТЗ ведуть на інший домен — дроп або підклейка, це не помилка">🔗 теги на інший домен: <b>${esc(x.res.cross)}</b></div>`:''}</td><td>${first}</td></tr><tr id="d${i}" hidden><td></td><td colspan="3">${detail(x)}</td></tr>`}).join('')
    ||'<tr><td colspan="4" class="hint">Нічого не знайдено</td></tr>';}
 function detail(x){
+  if(x.res.del_row)return `<div class="det">${x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':`<b>${esc(x.res.note)}</b><br>`}
+   <b>Видалення папки</b><ul><li>очікується: 404/410 (або редірект)</li><li>відповідь: HTTP ${esc(x.res.status??'—')}</li></ul></div>`;
   if(x.res.old_row)return `<div class="det">${x.issues.length?'<b>Проблеми</b><ul>'+x.issues.map(([l,t])=>`<li><span class="badge ${l}">${l}</span> ${esc(t)}</li>`).join('')+'</ul>':`<b>${esc(x.res.note)}</b><br>`}
    <b>Стара адреса</b> (папку перенесено)<ul><li>очікується: видалена (404/410) або редірект на нову</li>
    <li>нова адреса: <code>${esc(x.res.new)}</code></li><li>відповідь: HTTP ${esc(x.res.status??'—')}</li></ul></div>`;
