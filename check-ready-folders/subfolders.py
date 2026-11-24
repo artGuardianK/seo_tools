@@ -103,11 +103,16 @@ _FILLER = {"play", "online", "official", "site", "app", "login", "web", "win", "
            "top", "best", "new", "the", "get", "go", "my", "vip", "bonus", "review"}
 
 
+_LEAD_GEO = set("es de gr el it pt uk gb au ca nz ie at ch hu hr pl cz ro fr nl se no fi dk tr mx br".split())
+
+
 def _brand_tokens(host):
     """Частини бренду з домену: без країни, casino і службових слів (play, online, official...)."""
     toks = _domain_tokens(host)
     while len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
         toks.pop()
+    while len(toks) > 1 and (toks[0] in _LEAD_GEO or toks[0] in _COUNTRY_WORDS):   # esp-vincispin, aus-spinwinera
+        toks.pop(0)
     toks = [_strip_noise(t) for t in toks]
     toks = [t for t in toks if t] or toks
     while len(toks) > 1 and toks[-1] in _FILLER and len("".join(toks[:-1])) >= 4:
