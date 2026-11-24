@@ -16,7 +16,7 @@ if not defined PY (
 
 echo Збірка Перевірка_папок.exe ...
 %PY% -m pip install -q --upgrade pyinstaller requests openpyxl
-%PY% -m PyInstaller --noconfirm --onefile --noconsole --name "Перевірка_папок" --add-data "ui.html;." --add-data "rank.html;." --add-data "subfolders.html;." --add-data "links.html;." --add-data "rank-bookmarklet.txt;." start.pyw
+%PY% -m PyInstaller --noconfirm --onefile --noconsole --name "Перевірка_папок" --add-data "ui.html;." --add-data "rank.html;." --add-data "subfolders.html;." --add-data "links.html;." --add-data "launch.html;." --add-data "rank-bookmarklet.txt;." start.pyw
 if errorlevel 1 (
   echo Збірка не вдалася.
   pause
