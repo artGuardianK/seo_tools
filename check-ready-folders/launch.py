@@ -315,8 +315,13 @@ def check_page(t, fetch, robots_for, home_anchors):
         if not h1s:
             add("FAIL", "H1", t["h1"], "немає (або H1 — картинка без тексту)")
         elif norm(t["h1"]) in h1s:
-            add("WARN" if len(p.h1) > 1 else "OK", "H1", t["h1"],
-                h1s[0] + ("  (H1 на сторінці: %d)" % len(p.h1) if len(p.h1) > 1 else ""))
+            same = len(set(h1s)) == 1
+            if len(h1s) == 1:
+                add("OK", "H1", t["h1"], h1s[0])
+            elif same:                     # шаблон з мобільною і десктопною версією банера
+                add("OK", "H1", t["h1"], "%s  (%d однакові H1 у коді: мобільна й десктопна версія)" % (h1s[0], len(h1s)))
+            else:
+                add("WARN", "H1", t["h1"], "різні H1 на сторінці: " + " | ".join(h1s))
         else:
             add("FAIL", "H1", t["h1"], " | ".join(h1s))
 
@@ -383,7 +388,14 @@ def check_page(t, fetch, robots_for, home_anchors):
     if t["link"] and t["link"].startswith("http"):
         hrefs = [urljoin(r.url, h) for h, _ in p.anchors]
         n = sum(1 for h in hrefs if h.rstrip("/") == t["link"].rstrip("/"))
-        add("OK" if n else "WARN", "Link на кнопки", t["link"], "кнопок з цим посиланням: %d" % n)
+        raw = r.text.replace("\\/", "/")      # кнопки <button> з переходом через JS / data-атрибут / JSON
+        m = raw.count(t["link"].rstrip("/"))
+        if n:
+            add("OK", "Link на кнопки", t["link"], "посилань <a> з ним: %d" % n)
+        elif m:
+            add("OK", "Link на кнопки", t["link"], "є в коді сторінки %d раз(и) (кнопки через JS/атрибут)" % m)
+        else:
+            add("WARN", "Link на кнопки", t["link"], "не знайдено в коді сторінки")
     if t["menu"] and t["menu"] not in ("-", "+") and home_anchors is not None and t["path"].strip("/"):
         hit = [norm(txt) for h, txt in home_anchors if nurl(h) == me]
         okm = any(norm(t["menu"]).lower() in x.lower() for x in hit)
