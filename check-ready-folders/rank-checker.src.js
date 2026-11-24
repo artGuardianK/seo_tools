@@ -87,12 +87,12 @@ host.__close=close;bX.onclick=close;
 
 /* ---- розбір введення ---- */
 function normT(t){var m=t.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i,'').replace(/^www\./i,'').split('#')[0].split('?')[0].replace(/\/+$/,'');if(!m)return null;var sl=m.indexOf('/');var hs=(sl<0?m:m.slice(0,sl)).toLowerCase();return{host:hs,pref:(hs+(sl<0?'':m.slice(sl))).toLowerCase()}}
-function parseLines(){var seen={},out=[];ta.value.split(/\n/).forEach(function(line){line=line.trim();if(!line)return;var t=line,kw='';
-if(mode==='p'){var k=line.search(/[;\t]/);if(k>=0){t=line.slice(0,k);kw=line.slice(k+1).trim()}}
+function parseLines(){var seen={},out=[];ta.value.split(/\n/).forEach(function(line){line=line.trim();if(!line)return;var parts=line.split(/[;\t]/),t=parts[0],kw=mode==='p'?(parts[1]||'').trim():'',loc=(parts[2]||'').trim().toLowerCase().replace('_','-');
 var n=normT(t);if(!n)return;var kws=kw?kw.split('|').map(function(w){return w.trim()}).filter(Boolean):[''],auto=false;if(!kws.length)kws=[''];if(mode==='p'&&!kw){kws=autoKws(n.host);auto=true}
-kws.forEach(function(w){var key=n.pref+'|'+w;if(seen[key])return;seen[key]=1;out.push({pref:n.pref,host:n.host,kw:w,auto:auto,raw:t.trim()})})});return out}
+kws.forEach(function(w){var key=n.pref+'|'+w;if(seen[key])return;seen[key]=1;out.push({pref:n.pref,host:n.host,kw:w,auto:auto,raw:t.trim(),loc:loc})})});return out}
+var CW={germany:'de',deutschland:'de',deutsch:'de',deu:'de',austria:'at',osterreich:'at',switzerland:'ch',swiss:'ch',schweiz:'ch',italy:'it',italia:'it',ita:'it',spain:'es',espana:'es',esp:'es',portugal:'pt',prt:'pt',greece:'gr',ellada:'gr',hellas:'gr',grc:'gr',hungary:'hu',magyar:'hu',hun:'hu',croatia:'hr',hrvatska:'hr',hrv:'hr',poland:'pl',polska:'pl',pol:'pl',romania:'ro',rou:'ro',serbia:'rs',srb:'rs',czech:'cz',czechia:'cz',cesko:'cz',cze:'cz',slovakia:'sk',svk:'sk',bulgaria:'bg',bgr:'bg',france:'fr',fra:'fr',belgium:'be',belgie:'be',netherlands:'nl',nederland:'nl',nld:'nl',sweden:'se',sverige:'se',swe:'se',norway:'no',norge:'no',finland:'fi',suomi:'fi',denmark:'dk',danmark:'dk',dnk:'dk',turkey:'tr',uk:'gb',england:'gb',britain:'gb',british:'gb',gbr:'gb',ireland:'ie',eire:'ie',irish:'ie',canada:'ca',australia:'au',aussie:'au',aussies:'au',aus:'au',newzealand:'nz',kiwi:'nz',nzl:'nz',brazil:'br',brasil:'br',mexico:'mx',chile:'cl',peru:'pe',argentina:'ar',india:'in',usa:'us',kaszino:'hu'};
 function autoBrand(hs){var s=hs.replace(/\.(co|com|org|net)\.[a-z]{2}$/,'').replace(/\.[a-z0-9-]+$/,'');var t=s.split(/[-_.]+/).filter(Boolean);
-while(t.length>1&&(/^[a-z]{2}$/.test(t[t.length-1])||/^(hungary|greece|croatia|poland|romania|serbia|czech|england|britain|aussie|australia|espana|italia|deutschland|polska|magyar|hrvatska|ellada|cesko|canada|ireland|kiwi|brasil|portugal|mexico)$/.test(t[t.length-1])))t.pop();
+while(t.length>1&&(/^[a-z]{2}$/.test(t[t.length-1])||CW[t[t.length-1]]))t.pop();
 t=t.map(function(w){return w.replace(/(casino|kaszino|kasino)/g,'')}).filter(Boolean);
 while(t.length>1&&/^(play|online|official|site|app|login|web|win|real|money|top|best|new|the|get|go|my|vip|bonus|review)$/.test(t[t.length-1])&&t.slice(0,-1).join('').length>=4)t.pop();
 if(t.length)t[t.length-1]=t[t.length-1].replace(/([a-z]{3})\d{1,2}$/,'$1');
@@ -118,12 +118,15 @@ if(d.getElementById('search')||d.getElementById('rso')||d.getElementById('result
 return{e:'Невідома сторінка'}}
 function domGeo(hs){var s=hs.split('.'),tld=s[s.length-1];if(tld.length===2&&!/^(co|io|ai|me|tv|cc|ly|to|fm|gg)$/.test(tld))return tld==='uk'?'gb':tld;
 var st=hs.replace(/\.[a-z0-9-]+$/,'').split(/[-_.]+/),l=st[st.length-1];if(/^[a-z]{2}$/.test(l))return l==='uk'?'gb':l;
-var W={hungary:'hu',kaszino:'hu',magyar:'hu',greece:'gr',ellada:'gr',croatia:'hr',hrvatska:'hr',poland:'pl',polska:'pl',romania:'ro',serbia:'rs',czech:'cz',cesko:'cz',aussie:'au',australia:'au',espana:'es',italia:'it',deutschland:'de',canada:'ca',ireland:'ie',kiwi:'nz',brasil:'br',portugal:'pt',mexico:'mx'};for(var i=0;i<st.length;i++)if(W[st[i]])return W[st[i]];return ''}
+for(var i=0;i<st.length;i++)if(CW[st[i]])return CW[st[i]];return ''}
 var CL={gr:'el',cy:'el',hr:'hr',hu:'hu',pl:'pl',ro:'ro',md:'ro',rs:'sr',ba:'bs',me:'sr',si:'sl',cz:'cs',sk:'sk',bg:'bg',de:'de',at:'de',ch:'de',it:'it',es:'es',mx:'es',ar:'es',cl:'es',co:'es',pe:'es',pt:'pt',br:'pt',fr:'fr',be:'nl',nl:'nl',se:'sv',no:'no',dk:'da',fi:'fi',ee:'et',lv:'lv',lt:'lt',ua:'uk',tr:'tr',jp:'ja',kr:'ko',gb:'en',us:'en',ie:'en',au:'en',nz:'en',ca:'en',za:'en',in:'en'};
 var LC={el:'gr',cs:'cz',da:'dk',sv:'se',sr:'rs',sl:'si',et:'ee',ja:'jp',ko:'kr',uk:'gb'};
 function segGeo(seg){var m=seg.match(/^([a-z]{2})(?:[-_]([a-z]{2})|\d{1,2})?$/);if(!m)return '';var g=m[2]||m[1];if(g==='uk')return 'gb';if(CL[g])return g;return LC[g]||''}
-function geoFor(it){var seg=it.pref.split('/')[1]||'',g=glI.value.trim().toLowerCase()||segGeo(seg)||domGeo(it.host)||'us';
-return{gl:g,hl:hlI.value.trim().toLowerCase()||CL[g]||'en'}}
+var LG={el:'gr',cs:'cz',da:'dk',sv:'se',sr:'rs',sl:'si',et:'ee',ja:'jp',ko:'kr',uk:'ua',nb:'no',nn:'no'};
+function geoFor(it){var seg=it.pref.split('/')[1]||'',m=(it.loc||'').match(/^([a-z]{2,3})(?:-([a-z]{2}))?$/),ll='',lc='';
+if(m){ll=m[1];lc=m[2]||LG[ll]||(CL[ll]?ll:'')}                  /* мова сайту з «Аудиту підпапок»: de-de, el-gr, pt */
+var g=glI.value.trim().toLowerCase()||lc||segGeo(seg)||domGeo(it.host)||'us';
+return{gl:g,hl:hlI.value.trim().toLowerCase()||ll||CL[g]||'en'}}
 function loadPage(q,start,geo){return new Promise(function(resolve){var f=D.createElement('iframe');f.style.cssText='position:fixed;left:-9999px;top:0;width:1000px;height:800px;border:0';var fin=false;
 var to=setTimeout(function(){end({e:'Таймаут'})},25000);
 function end(v){if(fin)return;fin=true;clearTimeout(to);f.remove();resolve(v)}

@@ -271,6 +271,7 @@ function detailPage(x){
     ${kv('hreflang',(x.alts||[]).length?x.alts.map(([l,h])=>`${esc(l)} → <code>${esc(h)}</code>`).join('<br>'):'<span class="hint">немає</span>')}
     ${kv('meta robots',t([x.robots_meta,x.x_robots&&'X-Robots-Tag: '+x.x_robots].filter(Boolean).join('; ')))}
     ${kv('robots.txt',t(x.robots_txt))}
+    ${kv('мова сайту',x.lang?`<b>${esc(x.lang)}</b> <span class="hint">(${esc(x.lang_src||'')})</span>`:'<span class="hint">не вказана</span>')}
     ${kv('бренд',x.brand?`<b>${esc(x.brand)}</b> <span class="hint">(${esc(x.brand_src||'')})</span>`:'—')}
    </dl></div>`;}
 function detail(x){
@@ -284,7 +285,7 @@ function detail(x){
   return `<div class="det">${cpBar(x)}${iss}<b>Сторінка</b><ul>
    <li><a href="${esc(x.url)}" target="_blank" rel="noopener"><code>${esc(x.url)}</code></a></li>
    <li>HTTP ${esc(x.status??'—')}${x.final_url&&x.final_url!==x.url?` → <code>${esc(x.final_url)}</code>`:''}</li>
-   ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li>`:''}</ul>${(x.glue||[]).length?'<b>Підклейка</b><ul>'+x.glue.map(g=>`<li>${glueTxt(g)} <a href="${esc(g.url)}" target="_blank" rel="noopener" class="hint">відкрити</a></li>`).join('')+'</ul>':''}</div>`;}
+   ${x.exists?`<li>canonical → <code>${esc(x.canonical||'—')}</code></li><li>hreflang: ${x.hreflang}</li><li>схожість на головну: ${x.similarity??'—'}</li><li>title: ${esc(x.title||'—')}</li><li>бренд для Rank Checker: <b>${esc(x.brand||'—')}</b> <span class="hint">(${esc(x.brand_src||'')})</span></li><li>мова сайту: <b>${esc(x.lang||'—')}</b>${x.lang_src?` <span class="hint">(${esc(x.lang_src)})</span>`:''}</li>`:''}</ul>${(x.glue||[]).length?'<b>Підклейка</b><ul>'+x.glue.map(g=>`<li>${glueTxt(g)} <a href="${esc(g.url)}" target="_blank" rel="noopener" class="hint">відкрити</a></li>`).join('')+'</ul>':''}</div>`;}
 function tog(i){const e=$('d'+i);e.hidden=!e.hidden}
 document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
 document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
@@ -308,7 +309,7 @@ $('copy-list').onclick=async()=>{
   flash($('copy-list'));toast(`Скопійовано ${sel.length} ${mode==='pages'?'URL':'рядків'}`);};
 $('copy').onclick=async()=>{
   const sel=shown().filter(x=>x.exists),all=results.filter(x=>x.exists).length;
-  const t=sel.map(x=>x.domain+'/'+x.folder+(x.brand?`;${x.brand} casino|${x.brand}`:'')).join('\n');
+  const t=sel.map(x=>x.domain+'/'+x.folder+(x.brand||x.lang?';'+(x.brand?`${x.brand} casino|${x.brand}`:''):'')+(x.lang?';'+x.lang:'')).join('\n');
   try{await navigator.clipboard.writeText(t)}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove()}
   $('copy-info').textContent=`Скопійовано ${sel.length}${sel.length<all?` із ${all} (за поточними фільтрами)`:''} ${mode==='pages'?'сторінок':'підпапок'} з ключами «бренд casino» і «бренд» (бренд узято зі сторінки): вставте в Rank Checker, режим «Позиція за запитом».`;
   flash($('copy'));toast(`Скопійовано ${sel.length} для Rank Checker`);};

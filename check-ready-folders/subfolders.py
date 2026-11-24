@@ -39,15 +39,26 @@ _LANGNUM_RE = re.compile(r"^[a-z]{2}([-_][a-z]{2})?\d{1,2}$")   # es1, de2, el-g
 _HOST_RE = re.compile(r"^[\w.-]+(:\d+)?$", re.UNICODE)
 _NOISE = ("casinos", "casino", "kasino", "kaszino", "cazino")
 _SLD = {"co", "com", "org", "net", "gov", "edu", "ac"}
-_COUNTRY_WORDS = {
-    "uk", "gb", "england", "britain", "greece", "hellas", "croatia", "hungary", "poland", "romania",
-    "serbia", "czech", "czechia", "slovakia", "bulgaria", "germany", "austria", "italy", "spain",
-    "portugal", "france", "ireland", "canada", "australia", "newzealand", "sweden", "norway",
-    "finland", "denmark", "netherlands", "belgium", "swiss", "switzerland", "turkey", "brazil",
-    "aussie", "aussies", "oz", "kiwi", "espana", "italia", "deutschland", "polska", "magyar", "hrvatska",
-    "ellada", "cesko", "brasil", "mexico", "chile", "peru", "argentina", "suomi", "sverige", "norge",
-    "danmark", "nederland", "belgie", "schweiz", "osterreich", "eire", "irish", "british", "india",
+COUNTRY_MAP = {
+    "germany": "de", "deutschland": "de", "deutsch": "de", "deu": "de", "austria": "at",
+    "osterreich": "at", "switzerland": "ch", "swiss": "ch", "schweiz": "ch", 
+    "italy": "it", "italia": "it", "ita": "it", "spain": "es", "espana": "es", "esp": "es",
+    "portugal": "pt", "prt": "pt", "greece": "gr", "ellada": "gr", "hellas": "gr",
+    "grc": "gr", "hungary": "hu", "magyar": "hu", "hun": "hu", "croatia": "hr",
+    "hrvatska": "hr", "hrv": "hr", "poland": "pl", "polska": "pl", "pol": "pl", "romania": "ro",
+    "rou": "ro", "serbia": "rs", "srb": "rs", "czech": "cz", "czechia": "cz",
+    "cesko": "cz", "cze": "cz", "slovakia": "sk", "svk": "sk", "bulgaria": "bg", "bgr": "bg",
+    "france": "fr", "fra": "fr", "belgium": "be", "belgie": "be", "netherlands": "nl",
+    "nederland": "nl", "nld": "nl", "sweden": "se", "sverige": "se", "swe": "se", "norway": "no",
+    "norge": "no", "finland": "fi", "suomi": "fi", "denmark": "dk",
+    "danmark": "dk", "dnk": "dk", "turkey": "tr", "uk": "gb", "england": "gb",
+    "britain": "gb", "british": "gb", "gbr": "gb", "ireland": "ie", "eire": "ie", "irish": "ie",
+    "canada": "ca", "australia": "au", "aussie": "au", "aussies": "au",
+    "aus": "au", "newzealand": "nz", "kiwi": "nz", "nzl": "nz", "brazil": "br",
+    "brasil": "br", "mexico": "mx", "chile": "cl", "peru": "pe",
+    "argentina": "ar", "india": "in", "usa": "us",
 }
+_COUNTRY_WORDS = set(COUNTRY_MAP) | {"gb"}
 # код країни з домену -> типові підпапки (мова-країна, мова)
 GEO_LOCALES = {
     "gb": ["en-gb", "en"], "uk": ["en-gb", "en"], "en": ["en"], "us": ["en-us", "en"],
@@ -126,10 +137,15 @@ def geo_of(host):
     """Код країни з домену (…-es.com -> es, …gr -> gr) або ''."""
     toks = _domain_tokens(host)
     parts = norm_host(host).split(":")[0].split(".")
-    if len(toks) > 1 and (len(toks[-1]) == 2 or toks[-1] in _COUNTRY_WORDS):
-        return toks[-1]
     tld = parts[-1] if parts else ""
-    return tld if len(tld) == 2 and tld in GEO_LOCALES else ""
+    if len(tld) == 2 and tld in GEO_LOCALES:
+        return tld
+    if len(toks) > 1 and len(toks[-1]) == 2:
+        return "gb" if toks[-1] == "uk" else toks[-1]
+    for t in toks:                         # -deu, -germany, -italia, -aussie…
+        if t in COUNTRY_MAP:
+            return COUNTRY_MAP[t]
+    return ""
 
 
 def classify(host, seg, fset=None):
@@ -289,6 +305,7 @@ class Page(HTMLParser):
         HTMLParser.__init__(self, convert_charrefs=True)
         self.title, self.canonical, self.site_name, self.h1 = "", "", "", ""
         self.description = ""
+        self.lang = ""
         self.robots, self.alt, self.links, self._text = [], [], [], []
         self._in_title, self._skip, self._in_h1 = False, 0, 0
 
@@ -296,6 +313,8 @@ class Page(HTMLParser):
         a = dict((k.lower(), v or "") for k, v in attrs)
         if tag == "title":
             self._in_title = True
+        elif tag == "html" and not self.lang:
+            self.lang = (a.get("lang") or a.get("xml:lang") or "").strip()
         elif tag == "h1" and not self.h1:
             self._in_h1 += 1
         elif tag in ("script", "style", "noscript"):
@@ -402,6 +421,22 @@ def brand_from_page(host, page):
             if name:
                 return " ".join(name).strip(".'’"), src
     return brand_of(host), "домен"
+
+
+def page_lang(p, url):
+    """(мова сайту, звідки): <html lang> або hreflang, який сторінка ставить сама на себе. 'de-de', 'el-gr', 'pt'."""
+    def norm(v):
+        v = (v or "").strip().lower().replace("_", "-")
+        return v if re.match(r"^[a-z]{2,3}(-[a-z]{2})?$", v) else ""
+    me = norm_url(url)
+    for l, h in p.alt:
+        if l.lower() != "x-default" and norm_url(urljoin(url, h)) == me and norm(l):
+            hl = norm(l)
+            if "-" in hl or not norm(p.lang):
+                return hl, "hreflang"
+    if norm(p.lang):
+        return norm(p.lang), "html lang"
+    return "", ""
 
 
 def _first_seg(url, host):
@@ -590,6 +625,7 @@ def check_folder(c, folder, pages, source, o, kind="", donors=None):
     p = parse_html(r.text)
     row["title"], row["canonical"], row["hreflang"] = p.title, p.canonical, len(p.alt)
     row["brand"], row["brand_src"] = brand_from_page(c.host, p)
+    row["lang"], row["lang_src"] = page_lang(p, r.url)
     folder_url = norm_url(url)
 
     # 1) прямі заборони індексації
@@ -870,7 +906,7 @@ def write_report(rows, parsed, path):
     ws = wb.active
     ws.title = "Підпапки"
     head = ["Статус", "Тип", "Донор", "Домен", "Підпапка", "URL", "HTTP", "Кінцевий URL", "Сторінок у списку",
-            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка", "Підпапок на домені"]
+            "Схожість на головну", "Canonical", "hreflang", "Звідки", "Проблеми", "Бренд", "Бренд звідки", "Підклейка", "Підпапок на домені", "Мова сайту"]
     ws.append(head)
     for r in rows:
         ws.append([r["level"], r.get("type", ""), "\n".join(r.get("donors", [])) or "", r["domain"], r["folder"], r["url"], r["status"], r["final_url"], r["pages"],
@@ -881,7 +917,7 @@ def write_report(rows, parsed, path):
                    r.get("brand", ""), r.get("brand_src", ""),
                    "\n".join(glue_text(g) for g in r.get("glue", [])) or "—",
                    ("%d: %s%s" % (r["multi"], ", ".join(r["siblings"]), " (ця — основна)" if r.get("main") else ""))
-                   if r.get("multi") else ""])
+                   if r.get("multi") else "", r.get("lang", "")])
         c = ws.cell(row=ws.max_row, column=1)
         c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
         c.font = Font(bold=True)
@@ -890,7 +926,7 @@ def write_report(rows, parsed, path):
             ws.cell(row=ws.max_row, column=2).font = Font(bold=True)
         for col in (3, 14, 17):
             ws.cell(row=ws.max_row, column=col).alignment = Alignment(wrap_text=True, vertical="top")
-    for col, w in zip("ABCDEFGHIJKLMNOPQR", (9, 12, 30, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50, 30)):
+    for col, w in zip("ABCDEFGHIJKLMNOPQRS", (9, 12, 30, 28, 12, 42, 7, 42, 10, 11, 42, 9, 22, 70, 20, 13, 50, 30, 11)):
         ws.column_dimensions[col].width = w
     for c in ws[1]:
         c.font = Font(bold=True)
@@ -975,6 +1011,7 @@ def analyze_page(url, o, robots_for):
     row.update(title=p.title, description=p.description, h1=p.h1.strip(), canonical=p.canonical,
                hreflang=len(p.alt), alts=[[l, h] for l, h in p.alt])
     row["brand"], row["brand_src"] = brand_from_page(fin_host, p)
+    row["lang"], row["lang_src"] = page_lang(p, r.url)
 
     xr = str(r.headers.get("X-Robots-Tag", ""))
     row["x_robots"] = xr
@@ -1083,7 +1120,7 @@ def write_pages_report(rows, path):
     ws = wb.active
     ws.title = "Сторінки"
     head = ["Статус", "Тип", "URL", "HTTP", "Редіректи", "Title", "Description", "H1", "Canonical",
-            "hreflang", "Meta robots", "robots.txt", "Веде на інший домен", "Бренд", "Проблеми"]
+            "hreflang", "Meta robots", "robots.txt", "Веде на інший домен", "Бренд", "Проблеми", "Мова сайту"]
     ws.append(head)
     for r in rows:
         ws.append([r["level"], r.get("type", ""), r["url"], r["status"],
@@ -1094,7 +1131,7 @@ def write_pages_report(rows, path):
                    r.get("robots_txt", ""),
                    "\n".join(out_text(x) for x in r.get("out", [])) or "—",
                    r.get("brand", ""),
-                   "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—"])
+                   "\n".join("%s: %s" % (l, t) for l, t in r["issues"]) or "—", r.get("lang", "")])
         c = ws.cell(row=ws.max_row, column=1)
         c.fill = PatternFill("solid", fgColor=fills.get(r["level"], "FFFFFF"))
         c.font = Font(bold=True)
