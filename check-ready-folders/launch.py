@@ -189,6 +189,11 @@ def norm(s):
     return re.sub(r"\s+", " ", html.unescape(s or "").replace("\xa0", " ")).strip()
 
 
+def squash(s):
+    """Для пошуку тексту на сторінці: без пробілів і регістру (HTML-теги додають зайві пробіли)."""
+    return re.sub(r"\s+", "", norm(s)).lower()
+
+
 def nurl(u):
     p = urlparse(u or "")
     host = p.netloc.lower()
@@ -384,13 +389,22 @@ def check_page(t, fetch, robots_for, home_anchors):
         okm = any(norm(t["menu"]).lower() in x.lower() for x in hit)
         add("OK" if okm else "WARN", "Пункт меню (на головній)", t["menu"],
             ("є: " + " | ".join(x for x in hit if x)) if hit else "немає посилання на цю сторінку з головної")
-    text = p.text.lower()
+    text = squash(p.text)
+
+    def present(part):
+        if squash(part) in text:
+            return True
+        # рядок копірайту: рік часто підставляє скрипт, формат може відрізнятись — досить «copyright» + домен
+        if "copyright" in part.lower() or "©" in part:
+            return ("copyright" in text or "©" in text) and squash(t["domain"]) in text
+        return False
+
     if t["disc_h"]:
-        okh = norm(t["disc_h"]).lower() in text
+        okh = present(norm(t["disc_h"]))
         add("OK" if okh else "WARN", "Дисклеймер header", t["disc_h"], "є" if okh else "не знайдено на сторінці")
     if t["disc_f"]:
-        parts = [norm(x) for x in re.split(r"\n\s*\n", t["disc_f"]) if norm(x)]
-        miss = [x for x in parts if x.lower() not in text]
+        parts = [norm(x) for x in re.split(r"\n+", t["disc_f"]) if norm(x)]
+        miss = [x for x in parts if not present(x)]
         add("WARN" if miss else "OK", "Дисклеймер footer", t["disc_f"],
             "є" if not miss else "не знайдено: " + " | ".join(m[:80] for m in miss))
     return _done(res)
