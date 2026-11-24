@@ -100,10 +100,13 @@ class Page(HTMLParser):
         self.lang, self.title, self.desc, self.canonical = "", "", "", ""
         self.robots, self.alts, self.h1, self.anchors, self.jsonld, self.micro = [], [], [], [], [], []
         self._t, self._h1, self._a, self._ld, self._skip = False, None, None, None, 0
+        self.nav_anchors, self._nav = [], 0     # посилання всередині <nav> (меню)
         self._text = []
 
     def handle_starttag(self, tag, attrs):
         a = dict((k.lower(), v or "") for k, v in attrs)
+        if tag == "nav":
+            self._nav += 1
         if tag == "html" and not self.lang:
             self.lang = a.get("lang", "").strip()
         elif tag == "title" and not self.title:
@@ -146,7 +149,11 @@ class Page(HTMLParser):
             self._h1 = None
         elif tag == "a" and self._a is not None:
             self.anchors.append((self._a[0], " ".join(self._a[1])))
+            if self._nav:
+                self.nav_anchors.append((self._a[0], " ".join(self._a[1])))
             self._a = None
+        elif tag == "nav" and self._nav:
+            self._nav -= 1
         elif tag == "script":
             if self._ld is not None:
                 self.jsonld.append("".join(self._ld))
@@ -254,7 +261,34 @@ def _err(e):
     return str(e)[:120]
 
 
-def check_page(t, fetch, robots_for, home_anchors):
+def nav_check(t, home, dom_paths, add):
+    """Зайві пункти меню на головній: внутрішні посилання в <nav>, яких немає серед сторінок ТЗ."""
+    if home is None:
+        add("WARN", "Зайві пункти меню", "лише сторінки з ТЗ", "головна не відкрилась — перевірку пропущено")
+        return
+    if not home["nav"]:
+        add("WARN", "Зайві пункти меню", "лише сторінки з ТЗ", "меню (<nav>) на головній не знайдено — перевірку пропущено")
+        return
+    seen, extra, total = set(), [], 0
+    for u, txt in home["nav"]:
+        pu = urlparse(u)
+        if not same_host(pu.netloc, t["domain"]) or (pu.path or "/") == "/" or re.search(r"\.(xml|pdf|jpg|png|webp)$", pu.path):
+            continue
+        k = nurl(u)
+        if k in seen:
+            continue
+        seen.add(k)
+        total += 1
+        if k not in dom_paths:
+            extra.append("%s «%s»" % (pu.path, norm(txt)) if norm(txt) else pu.path)
+    exp = "лише сторінки з ТЗ (%d)" % len(dom_paths)
+    if extra:
+        add("WARN", "Зайві пункти меню", exp, "немає в ТЗ: " + "; ".join(extra))
+    else:
+        add("OK", "Зайві пункти меню", exp, "усі %d пункти меню є в ТЗ" % total)
+
+
+def check_page(t, fetch, robots_for, home_anchors, home=None, dom_paths=None):
     """t — рядок ТЗ; повертає dict з checks [[рівень, назва, очікується, на сайті]] і level."""
     res = {"t": t, "checks": [], "level": "OK", "status": None, "final": ""}
     ch = res["checks"]
@@ -401,6 +435,8 @@ def check_page(t, fetch, robots_for, home_anchors):
         okm = any(norm(t["menu"]).lower() in x.lower() for x in hit)
         add("OK" if okm else "WARN", "Пункт меню (на головній)", t["menu"],
             ("є: " + " | ".join(x for x in hit if x)) if hit else "немає посилання на цю сторінку з головної")
+    if dom_paths is not None:
+        nav_check(t, home, dom_paths, add)
     text = squash(p.text)
 
     def present(part):
@@ -473,15 +509,30 @@ def run(rows, opts=None, progress=None):
 
     homes = {}
 
-    def home_anchors(dom):
+    def home_data(dom):
         if dom not in homes:
             h = fetch("https://%s/" % dom)
-            homes[dom] = None if isinstance(h, Exception) or h.status_code != 200 else \
-                [(urljoin(h.url, a), t) for a, t in parse(h.text).anchors]
+            if isinstance(h, Exception) or h.status_code != 200:
+                homes[dom] = None
+            else:
+                hp = parse(h.text)
+                homes[dom] = {"anchors": [(urljoin(h.url, a), x) for a, x in hp.anchors],
+                              "nav": [(urljoin(h.url, a), x) for a, x in hp.nav_anchors]}
         return homes[dom]
 
+    # сторінки ТЗ по доменах і рядок, до якого чіпляється перевірка меню (головна або перший рядок домену)
+    dom_paths, nav_row = {}, {}
+    for i, t in enumerate(rows):
+        dom_paths.setdefault(t["domain"], set()).add(nurl(t["url"]))
+        if t["domain"] not in nav_row or (t["path"].strip("/") == "" and rows[nav_row[t["domain"]]]["path"].strip("/")):
+            nav_row[t["domain"]] = i
+    pos = {id(t): i for i, t in enumerate(rows)}
+
     def one(t):
-        res = check_page(t, fetch, robots_for, home_anchors(t["domain"]) if t["menu"] else None)
+        home = home_data(t["domain"])
+        is_nav = nav_row.get(t["domain"]) == pos[id(t)]
+        res = check_page(t, fetch, robots_for, home["anchors"] if (home and t["menu"]) else None,
+                         home, dom_paths[t["domain"]] if is_nav else None)
         with lock:
             st["done"] += 1
             if progress:
