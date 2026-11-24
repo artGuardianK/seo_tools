@@ -53,7 +53,7 @@ var ta=h('textarea','ta');bd.appendChild(ta);
 
 function num(v,mn,mx,st){var i=h('input','in');i.type='number';i.value=v;i.min=mn;if(mx)i.max=mx;if(st)i.step=st;return i}
 function txt(v,w,t){var i=h('input','in');i.type='text';i.value=v;i.style.width=w+'px';i.title=t;return i}
-var cI=num(4,1,15),dI=num(800,200,0,100),gI=num(5,1,10),glI=txt('',46,'Країна видачі (gl): gr, hr, gb, us... Порожньо = авто: з підпапки (en-gb → gb), інакше з домену (.gr, -hr)'),hlI=txt('',46,'Мова Google (hl): el, hr, es... Порожньо = авто: мова країни видачі (gr → el, es → es, gb → en)');
+var cI=num(4,1,15),dI=num(800,200,0,100),gI=num(3,1,10),glI=txt('',46,'Країна видачі (gl): gr, hr, gb, us... Порожньо = авто: з підпапки (en-gb → gb), інакше з домену (.gr, -hr)'),hlI=txt('',46,'Мова Google (hl): el, hr, es... Порожньо = авто: мова країни видачі (gr → el, es → es, gb → en)');
 glI.placeholder=hlI.placeholder='авто';
 var r1=h('div','row');
 r1.appendChild(h('span','lb','Потоків'));r1.appendChild(cI);r1.appendChild(h('span','lb','Пауза, мс'));r1.appendChild(dI);
@@ -76,7 +76,7 @@ var capBox=h('div','cap');capBox.appendChild(h('b','','⚠ Google просить
 var wrap=h('div','list');wrap.appendChild(h('div','em','Результати з’являться тут'));bd.appendChild(wrap);
 
 var mode='i',list=[],rows=[],res=[],queue=[],tries=[],pg0=[],cnt0=[],dp0=[],done=0,paused=false,stopped=false,stopping=false,running=false,
-active=4,maxActive=4,mul=1,streak=0,baseDelay=800,maxPages=5,gl='us',hl='en',capFrame=null,reqs=0,autoRound=0,stamps=[],ticker=null,origTitle=D.title,ac=null,alerting=false,blinkT=null;
+active=4,maxActive=4,mul=1,streak=0,baseDelay=800,maxPages=3,gl='us',hl='en',capFrame=null,reqs=0,autoRound=0,stamps=[],ticker=null,origTitle=D.title,ac=null,alerting=false,blinkT=null;
 
 function setState(k,t){st.className='st '+k;st.textContent=t}
 function beep(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();[660,880].forEach(function(f,j){var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+j*.16;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.035,t+.03);g.gain.exponentialRampToValueAtTime(.0001,t+.22);o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+.25)})}catch(e){}}
@@ -186,7 +186,7 @@ setState('run','⏳ Іде перевірка...');stamps=[];clearInterval(ticke
 while(!stopped&&autoRound<2){var idx=[];res.forEach(function(r,i){if(r&&r.s==='e')idx.push(i)});if(!idx.length)break;autoRound++;
 setState('run','↻ Авто-повтор помилок ('+autoRound+'/2): '+idx.length+' шт.');await sleep(3000);if(stopped)break;resetErr(idx);queue=idx;stats();await runWorkers()}
 clearInterval(ticker);finishUI()}
-function readCfg(){baseDelay=Math.max(200,+dI.value||800);maxActive=Math.min(15,Math.max(1,+cI.value||4));active=maxActive;maxPages=Math.min(10,Math.max(1,+gI.value||5))}
+function readCfg(){baseDelay=Math.max(200,+dI.value||800);maxActive=Math.min(15,Math.max(1,+cI.value||4));active=maxActive;maxPages=Math.min(10,Math.max(1,+gI.value||3))}
 function buildRows(){wrap.textContent='';rows=[];list.forEach(function(it){var tr=h('div','it');it.geo=geoFor(it);
 var a=h('a','',it.raw+(it.kw?'  ›  '+it.kw+(it.auto?' (авто)':''):'')+'  ['+it.geo.gl+'/'+it.geo.hl+']');a.href='https://www.google.com/search?q='+encodeURIComponent(mode==='i'?'site:'+it.pref:it.kw)+'&gl='+encodeURIComponent(it.geo.gl)+'&hl='+encodeURIComponent(it.geo.hl);a.target='_blank';a.rel='noopener';a.title='Відкрити в Google';
 tr.appendChild(a);tr.appendChild(h('span','mt',''));tr.appendChild(h('span','b q','в черзі'));wrap.appendChild(tr);rows.push(tr)})}
