@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Перевірка посилань</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mut:#667085;--line:#e3e6eb;--acc:#2457d6;--acc-ink:#fff;
+--ok:#137a3f;--okbg:#dff5e7;--warn:#8a5a00;--warnbg:#fff1cc;--fail:#b42318;--failbg:#fde4e1}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1c2028;--ink:#e8eaee;--mut:#9aa3b2;--line:#2b313c;--acc:#6b93ff;--acc-ink:#0c1220;
+--ok:#6fd49a;--okbg:#17321f;--warn:#f0c45a;--warnbg:#3a2f12;--fail:#ff8f85;--failbg:#3d1a17}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 2px}
+h2{font-size:15px;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 18px;max-width:80ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.nav{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--line)}
+.nav a{padding:8px 14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.nav a:hover{color:var(--ink)}
+.nav a.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.nav .q{margin:0 0 4px auto;align-self:center;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--mut);font:inherit;font-size:13px;cursor:pointer}
+.nav .q:hover{color:var(--fail,#b42318);border-color:currentColor}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
+input[type=text],input[type=number],textarea,select{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font:inherit}
+textarea{min-height:120px;resize:vertical;font:12px ui-monospace,Menlo,Consolas,monospace}
+.f{flex:1;min-width:140px}
+.tabs{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.tab{padding:8px 14px;border:0;background:none;color:var(--mut);cursor:pointer;font:inherit;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+a.btn,button.btn{padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;font:inherit;text-decoration:none;display:inline-block}
+a.btn:hover,button.btn:hover{border-color:var(--acc)}
+a.pri,button.pri{background:var(--acc);color:var(--acc-ink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.hint{color:var(--mut);font-size:12px}
+.chk{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+.chk input{width:auto}
+code{font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 6px;word-break:break-all}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;text-align:left;color:var(--mut);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}
+tr:last-child td{border-bottom:0}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.OK{background:var(--okbg);color:var(--ok)}.WARN{background:var(--warnbg);color:var(--warn)}.FAIL{background:var(--failbg);color:var(--fail)}
+.chip{padding:4px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--mut);cursor:pointer;font:inherit;font-size:13px}
+.chip.on{color:var(--ink);border-color:var(--acc);font-weight:600}
+.err{color:var(--fail);margin-top:8px}
+.prog{height:8px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:4px 0}
+.prog>div{height:100%;width:0;background:var(--acc);transition:width .2s}
+.mini{width:70px}.trunc{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<main>
+<nav class="nav"><a href="/">Перевірка ТЗ</a><a href="/sub">Аудит підпапок</a><a href="/rank">Ранжування</a><a href="/links" class="on">Посилання</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+
+<h1>Перевірка посилань</h1>
+<p class="sub">Відкриває кожного донора й перевіряє, чи стоїть на ньому посилання на потрібний URL і чи збігається анкор. Статус по рядку: <span class="badge OK">Є</span> <span class="badge WARN">Інший анкор</span> <span class="badge FAIL">Немає</span> <span class="badge FAIL">ERROR</span>.</p>
+
+<div class="card">
+  <div class="tabs">
+    <button class="tab on" data-t="table">З таблиці</button>
+    <button class="tab" data-t="paste">Швидкий список</button>
+  </div>
+
+  <div id="pane-table">
+    <div class="row" style="align-items:flex-end">
+      <div class="f"><label>Посилання на Google Таблицю</label><input type="text" id="gurl" placeholder="https://docs.google.com/spreadsheets/d/…"></div>
+      <button class="btn" id="load">Завантажити аркуші</button>
+    </div>
+    <div class="row" style="margin-top:10px;align-items:flex-end">
+      <div class="f"><label>Аркуш</label><select id="sheet"></select></div>
+      <div><label>URL</label><input type="text" id="url_col" value="A" class="mini"></div>
+      <div><label>Анкор</label><input type="text" id="anchor_col" value="B" class="mini"></div>
+      <div><label>Донор</label><input type="text" id="donor_col" value="D" class="mini"></div>
+      <div><label>1-й рядок</label><input type="number" id="first" value="2" min="1" class="mini"></div>
+    </div>
+    <div class="hint" id="sheet-info" style="margin-top:6px"></div>
+  </div>
+
+  <div id="pane-paste" hidden>
+    <div class="row" style="align-items:flex-end">
+      <div class="f"><label>URL, який шукати</label><input type="text" id="p-url" placeholder="https://avia-masters-juego.mx/"></div>
+      <div class="f"><label>Анкор (необов'язково)</label><input type="text" id="p-anchor" placeholder="avia master"></div>
+    </div>
+    <label style="margin-top:10px">Донори (по одному на рядок)</label>
+    <textarea id="txt" placeholder="https://donor1.com/post/&#10;https://donor2.com/article/"></textarea>
+  </div>
+
+  <div class="row" style="margin-top:14px">
+    <label class="chk"><input type="checkbox" id="need-anchor" checked> анкор має збігатися</label>
+    <label class="chk"><input type="checkbox" id="match-domain"> зараховувати будь-яке посилання на домен URL</label>
+  </div>
+  <div class="row" style="margin-top:10px;align-items:flex-end">
+    <div><label>Потоків</label><input type="number" id="o-workers" value="15" min="1" max="40" class="mini"></div>
+    <div><label>Таймаут, с</label><input type="number" id="o-timeout" value="20" min="5" max="60" class="mini"></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn pri" id="run">▶ Перевірити</button>
+  </div>
+  <div class="prog" id="prog" hidden><div id="bar"></div></div>
+  <div class="hint" id="prog-t"></div>
+  <div class="err" id="err"></div>
+</div>
+
+<div class="card" id="res-card" hidden>
+  <div class="row" style="justify-content:space-between">
+    <div><h2 style="margin:0">Результати</h2><div id="sum" style="margin-top:4px"></div></div>
+    <a class="btn" id="dl" href="#">⬇ Завантажити XLSX</a>
+  </div>
+  <div class="row" style="margin:12px 0">
+    <button class="chip on" data-f="ALL">Усі</button>
+    <button class="chip" data-f="Є">Є</button>
+    <button class="chip" data-f="Інший анкор">Інший анкор</button>
+    <button class="chip" data-f="Немає">Немає</button>
+    <button class="chip" data-f="ERROR">ERROR</button>
+    <div class="f"><input type="text" id="search" placeholder="пошук за донором / URL…"></div>
+  </div>
+  <table><thead><tr><th class="mini">Ряд.</th><th>Донор</th><th>URL</th><th>Анкор</th><th>Статус</th><th>Знайдено</th></tr></thead><tbody id="tbody"></tbody></table>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CLS={'Є':'OK','Інший анкор':'WARN','Немає':'FAIL','ERROR':'FAIL'};
+let mode='table',results=[],jobId=null,filter='ALL';
+
+async function post(url,body){
+  const r=await fetch(url,{method:'POST',body:JSON.stringify(body)});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));
+  mode=b.dataset.t;$('pane-table').hidden=mode!=='table';$('pane-paste').hidden=mode!=='paste'});
+
+$('load').onclick=async()=>{$('err').textContent='';$('sheet-info').textContent='Завантаження…';
+  try{
+    const j=await post('/api/links/sheets',{url:$('gurl').value});
+    $('sheet').innerHTML=j.sheets.map(s=>`<option>${esc(s)}</option>`).join('');
+    $('sheet-info').textContent=`Аркушів у таблиці: ${j.sheets.length}. Оберіть потрібний.`;
+  }catch(e){$('sheet-info').textContent='';$('err').textContent=e.message}};
+
+function payload(){return{
+  mode,
+  url:$('gurl').value, sheet:$('sheet').value,
+  url_col:$('url_col').value, anchor_col:$('anchor_col').value, donor_col:$('donor_col').value,
+  first_row:+$('first').value||2,
+  target:$('p-url').value, anchor:$('p-anchor').value, text:$('txt').value,
+  opts:{workers:+$('o-workers').value||15, timeout:+$('o-timeout').value||20,
+        need_anchor:$('need-anchor').checked, match_domain:$('match-domain').checked}}}
+
+$('run').onclick=async()=>{$('err').textContent='';
+  $('run').disabled=true;$('prog').hidden=false;$('bar').style.width='0';$('prog-t').textContent='Запуск…';
+  try{
+    jobId=(await post('/api/links/start',payload())).id;
+    for(;;){await new Promise(r=>setTimeout(r,600));
+      const j=await (await fetch('/api/links/job?id='+jobId)).json();
+      if(j.state==='error')throw new Error(j.error);
+      if(j.total){$('bar').style.width=Math.min(100,100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
+      if(j.state==='done'){results=j.results;break}}
+    showResults();
+  }catch(e){$('err').textContent=e.message}
+  $('prog').hidden=true;$('run').disabled=false};
+
+function showResults(){
+  $('res-card').hidden=false;$('dl').href='/api/links/report?id='+jobId;
+  const c={'Є':0,'Інший анкор':0,'Немає':0,'ERROR':0};results.forEach(x=>{if(c[x.status]!==undefined)c[x.status]++});
+  $('sum').innerHTML=`<span class="badge OK">Є ${c['Є']}</span> <span class="badge WARN">Інший анкор ${c['Інший анкор']}</span> <span class="badge FAIL">Немає ${c['Немає']}</span> <span class="badge FAIL">ERROR ${c['ERROR']}</span>`;
+  filter='ALL';document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f==='ALL'));
+  draw();$('res-card').scrollIntoView({behavior:'smooth'})}
+
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{
+  filter=b.dataset.f;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));draw()});
+$('search').oninput=draw;
+
+function draw(){
+  const q=$('search').value.trim().toLowerCase();
+  const rows=results.filter(x=>(filter==='ALL'||x.status===filter)&&(!q||(x.donor+' '+x.url).toLowerCase().includes(q)));
+  $('tbody').innerHTML=rows.map(x=>`<tr>
+    <td>${x.row}</td>
+    <td class="trunc" title="${esc(x.donor)}"><a href="${esc(x.donor)}" target="_blank" rel="noopener">${esc(x.donor)}</a></td>
+    <td class="trunc" title="${esc(x.url)}">${esc(x.url)}</td>
+    <td class="trunc" title="${esc(x.anchor)}">${esc(x.anchor)}</td>
+    <td><span class="badge ${CLS[x.status]||''}">${esc(x.status)}</span>${x.detail?`<div class="hint">${esc(x.detail)}</div>`:''}</td>
+    <td class="trunc" title="${esc(x.found_anchor)}">${esc(x.found_anchor)}</td></tr>`).join('')
+    ||`<tr><td colspan="6" class="hint" style="text-align:center;padding:18px">Нічого не знайдено</td></tr>`;}
+
+async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
+  try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
+  document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+</script>
+</main>
+</body>
+</html>

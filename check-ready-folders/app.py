@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import check_folders as cf
 import subfolders as sf
+import linkcheck as lc
 
 import socket
 import sys
@@ -27,6 +28,7 @@ RES = getattr(sys, "_MEIPASS", HERE)
 PORT = int(os.environ.get("PORT", 8501))
 JOBS = {}
 SUB_JOBS = {}
+LINK_JOBS = {}
 
 
 SETTINGS = os.path.join(HERE, "settings.json")      # локальні налаштування (посилання на Google Таблицю)
@@ -156,6 +158,28 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/rank", "/rank/"):
             with open(os.path.join(RES, "rank.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if u.path in ("/links", "/links/"):
+            with open(os.path.join(RES, "links.html"), "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/links/job":
+            j = LINK_JOBS.get(q.get("id", [""])[0])
+            if not j:
+                return self._send(404, {"error": "unknown job"})
+            out = {"state": j["state"], "done": j["done"], "total": j["total"], "error": j.get("error")}
+            if j["state"] == "done":
+                out["results"] = j["results"]
+            return self._send(200, out)
+        if u.path == "/api/links/report":
+            j = LINK_JOBS.get(q.get("id", [""])[0])
+            if not j or j["state"] != "done":
+                return self._send(404, {"error": "no report"})
+            tmp = os.path.join(tempfile.gettempdir(), f"links_{uuid.uuid4().hex}.xlsx")
+            lc.write_report(j["results"], tmp)
+            with open(tmp, "rb") as f:
+                data = f.read()
+            os.remove(tmp)
+            return self._send(200, data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                              {"Content-Disposition": 'attachment; filename="links.xlsx"'})
         if u.path == "/rank/bookmarklet.txt":
             with open(os.path.join(RES, "rank-bookmarklet.txt"), "rb") as f:
                 return self._send(200, f.read(), "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
@@ -251,6 +275,44 @@ class H(BaseHTTPRequestHandler):
                     except Exception as e:  # noqa
                         job["state"], job["error"] = "error", f"{type(e).__name__}: {e}"
                 threading.Thread(target=sub_work, daemon=True).start()
+                return self._send(200, {"id": jid})
+            if u.path == "/api/links/sheets":
+                link = (d.get("url") or "").strip()
+                try:
+                    data = cf.download_gsheet(link)
+                    return self._send(200, {"sheets": lc.list_sheets(data)})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if u.path == "/api/links/start":
+                try:
+                    if d.get("mode") == "paste":
+                        target = (d.get("target") or "").strip()
+                        if not target:
+                            return self._send(400, {"error": "Не вказано URL, який шукати"})
+                        rows = lc.rows_from_text(d.get("text", ""), target, d.get("anchor", ""))
+                    else:
+                        data = cf.download_gsheet((d.get("url") or "").strip())
+                        rows = lc.rows_from_xlsx(data, d.get("sheet") or "",
+                                                 d.get("url_col") or "A", d.get("anchor_col") or "B",
+                                                 d.get("donor_col") or "D", int(d.get("first_row") or 2))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                except Exception as e:  # noqa
+                    return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+                if not rows:
+                    return self._send(400, {"error": "У джерелі немає донорів (http…) для перевірки"})
+                jid = uuid.uuid4().hex
+                job = LINK_JOBS[jid] = {"state": "running", "done": 0, "total": len(rows)}
+
+                def links_work():
+                    try:
+                        def prog(done, total):
+                            job["done"], job["total"] = done, total
+                        job["results"] = lc.run(rows, d.get("opts"), progress=prog)
+                        job["state"] = "done"
+                    except Exception as e:  # noqa
+                        job["state"], job["error"] = "error", f"{type(e).__name__}: {e}"
+                threading.Thread(target=links_work, daemon=True).start()
                 return self._send(200, {"id": jid})
             if u.path == "/api/start":
                 rows = d["rows"]
