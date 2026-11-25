@@ -477,8 +477,9 @@ def check_page(t, fetch, robots_for, home_anchors, home=None, dom_paths=None):
             add("OK", "Link на кнопки", t["link"], "є в коді сторінки %d раз(и)" % raw)
         else:
             others = sorted(set(_link_key(u) for u in ext if _link_key(u) != want))
-            add("FAIL" if others else "WARN", "Link на кнопки", t["link"],
-                ("кнопки ведуть на інше: " + ", ".join(others[:4])) if others else "не знайдено в коді сторінки")
+            add("FAIL", "Link на кнопки", t["link"],
+                ("кнопки ведуть на інше: " + ", ".join(others[:4])) if others else
+                "посилання для кнопки «%s» у коді сторінки немає — кнопка, ймовірно, не працює" % (t.get("btn") or "…"))
     if t["menu"] and t["menu"] not in ("-", "+") and home_anchors is not None and t["path"].strip("/"):
         hit = [norm(txt) for h, txt in home_anchors if nurl(h) == me]
         okm = any(norm(t["menu"]).lower() in x.lower() for x in hit)
