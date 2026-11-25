@@ -196,6 +196,43 @@ def norm(s):
     return re.sub(r"\s+", " ", html.unescape(s or "").replace("\xa0", " ")).strip()
 
 
+def _link_key(u):
+    p = urlparse((u or "").strip())
+    return (p.netloc.lower().replace("www.", "", 1) + p.path.rstrip("/")) if p.netloc else ""
+
+
+def _decode_btn(v):
+    """Посилання кнопки, сховане в data-атрибуті: як є, base64, або base64 зі зсувом символів (шаблон з data-ray-id)."""
+    v = (v or "").strip()
+    if v.startswith("http"):
+        return v
+    import base64
+    try:
+        a = base64.b64decode(v + "=" * (-len(v) % 4)).decode("latin-1")
+    except Exception:  # noqa
+        return ""
+    if a.startswith("http"):
+        return a
+    if a:
+        k = ord(a[0]) - ord("h")                 # зсув, при якому рядок починається з «http»
+        d = "".join(chr(ord(c) - k) if 0 <= ord(c) - k < 0x110000 else c for c in a)
+        if d.startswith("http"):
+            return d
+    return ""
+
+
+def button_links(raw_html):
+    """URL з data-атрибутів кнопок (data-ray-id, data-href, data-url, data-link…), у т.ч. закодовані."""
+    out = []
+    for name, v in re.findall(r"""\sdata-([\w-]+)\s*=\s*["']([^"']{8,600})["']""", raw_html or ""):
+        if name.lower() in ("src", "srcset", "bg", "lazy-src", "background"):
+            continue
+        u = _decode_btn(html.unescape(v))
+        if u:
+            out.append(u)
+    return out
+
+
 def squash(s):
     """Для пошуку тексту на сторінці: без пробілів і регістру (HTML-теги додають зайві пробіли)."""
     return re.sub(r"\s+", "", norm(s)).lower()
@@ -420,16 +457,20 @@ def check_page(t, fetch, robots_for, home_anchors, home=None, dom_paths=None):
 
     # --- додатково: кнопки, меню, дисклеймери
     if t["link"] and t["link"].startswith("http"):
-        hrefs = [urljoin(r.url, h) for h, _ in p.anchors]
-        n = sum(1 for h in hrefs if h.rstrip("/") == t["link"].rstrip("/"))
-        raw = r.text.replace("\\/", "/")      # кнопки <button> з переходом через JS / data-атрибут / JSON
-        m = raw.count(t["link"].rstrip("/"))
+        want = _link_key(t["link"])
+        found = [urljoin(r.url, h) for h, _ in p.anchors] + button_links(r.text)
+        ext = [u for u in found if urlparse(u).netloc and not same_host(urlparse(u).netloc, t["domain"])
+               and not re.search(r"(schema\.org|google|facebook|twitter|instagram|youtube|cdn)", urlparse(u).netloc)]
+        n = sum(1 for u in found if _link_key(u) == want)
+        raw = r.text.replace("\\/", "/").count(t["link"].split("?")[0].rstrip("/"))
         if n:
-            add("OK", "Link на кнопки", t["link"], "посилань <a> з ним: %d" % n)
-        elif m:
-            add("OK", "Link на кнопки", t["link"], "є в коді сторінки %d раз(и) (кнопки через JS/атрибут)" % m)
+            add("OK", "Link на кнопки", t["link"], "кнопок/посилань з ним: %d" % n)
+        elif raw:
+            add("OK", "Link на кнопки", t["link"], "є в коді сторінки %d раз(и)" % raw)
         else:
-            add("WARN", "Link на кнопки", t["link"], "не знайдено в коді сторінки")
+            others = sorted(set(_link_key(u) for u in ext if _link_key(u) != want))
+            add("FAIL" if others else "WARN", "Link на кнопки", t["link"],
+                ("кнопки ведуть на інше: " + ", ".join(others[:4])) if others else "не знайдено в коді сторінки")
     if t["menu"] and t["menu"] not in ("-", "+") and home_anchors is not None and t["path"].strip("/"):
         hit = [norm(txt) for h, txt in home_anchors if nurl(h) == me]
         okm = any(norm(t["menu"]).lower() in x.lower() for x in hit)
