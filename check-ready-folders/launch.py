@@ -31,7 +31,7 @@ COLS = {
     "task": "№", "status": "Статус", "domain": "Domain", "lang": "lang/alternate hreflang", "path": "URL",
     "title": "Title", "desc": "Description", "h1": "H1", "currency": "priceCurrency",
     "link": "Link на кнопки", "menu": "Назва у меню навігації*", "disc_h": "Текст дісклаймера header",
-    "disc_f": "Текст дісклаймера в футері", "crumbs": "ХК",
+    "disc_f": "Текст дісклаймера в футері", "crumbs": "ХК", "btn": "Текст кнопки",
 }
 NEED = ("domain", "path", "title")
 MICRO_KEYS = {"url", "@id", "item", "mainEntityOfPage", "logo"}
@@ -86,7 +86,8 @@ def read_rows(xlsx_bytes):
             out.append({"row": n, "task": task, "status": v("status"), "domain": dom, "path": path, "url": url,
                         "lang": v("lang"), "title": v("title"), "desc": v("desc"), "h1": v("h1"),
                         "currency": v("currency"), "link": v("link"), "menu": v("menu"),
-                        "disc_h": v("disc_h"), "disc_f": v("disc_f"), "crumbs": v("crumbs")})
+                        "disc_h": v("disc_h"), "disc_f": v("disc_f"), "crumbs": v("crumbs"),
+                        "btn": v("btn")})
         return out
     raise ValueError("Не знайдено аркуша з колонками Domain, URL і Title")
 
@@ -194,6 +195,10 @@ def parse(html_text):
 
 def norm(s):
     return re.sub(r"\s+", " ", html.unescape(s or "").replace("\xa0", " ")).strip()
+
+
+def _empty(v):
+    return (v or "").strip() in ("", "-", "—", "–")
 
 
 def _link_key(u):
@@ -441,13 +446,16 @@ def check_page(t, fetch, robots_for, home_anchors, home=None, dom_paths=None):
             bad.append("%s: %s" % (k, u))
     if broken:
         add("FAIL", "Мікророзмітка", "валідний JSON-LD", "не розбирається JSON-LD: %d блок(и)" % broken)
-    if not urls and not broken:
+    service = _empty(t.get("currency")) and _empty(t.get("btn", "-"))
+    if not urls and not broken and service:
+        pass                              # службова сторінка (у ТЗ немає ні валюти, ні кнопки)
+    elif not urls and not broken:
         add("WARN", "Мікророзмітка", "URL на %s" % t["domain"], "мікророзмітки з URL не знайдено")
     elif bad:
         add("FAIL", "Мікророзмітка", "усі URL на https://%s" % t["domain"], "; ".join(bad[:6]))
     elif urls:
         add("OK", "Мікророзмітка", "усі URL на https://%s" % t["domain"], "%d URL — усі правильні" % len(urls))
-    if t["currency"]:
+    if not _empty(t["currency"]):
         if not cur:
             add("WARN", "priceCurrency", t["currency"], "немає в мікророзмітці")
         elif all(c.upper() == t["currency"].upper() for c in cur):
@@ -456,11 +464,11 @@ def check_page(t, fetch, robots_for, home_anchors, home=None, dom_paths=None):
             add("FAIL", "priceCurrency", t["currency"], ", ".join(sorted(set(cur))))
 
     # --- додатково: кнопки, меню, дисклеймери
-    if t["link"] and t["link"].startswith("http"):
+    if t["link"] and t["link"].startswith("http") and not _empty(t.get("btn", "+")):
         want = _link_key(t["link"])
-        found = [urljoin(r.url, h) for h, _ in p.anchors] + button_links(r.text)
-        ext = [u for u in found if urlparse(u).netloc and not same_host(urlparse(u).netloc, t["domain"])
-               and not re.search(r"(schema\.org|google|facebook|twitter|instagram|youtube|cdn)", urlparse(u).netloc)]
+        btns = button_links(r.text)                  # справжні кнопки (посилання в data-атрибутах)
+        found = [urljoin(r.url, h) for h, _ in p.anchors] + btns
+        ext = [u for u in btns if urlparse(u).netloc and not same_host(urlparse(u).netloc, t["domain"])]
         n = sum(1 for u in found if _link_key(u) == want)
         raw = r.text.replace("\\/", "/").count(t["link"].split("?")[0].rstrip("/"))
         if n:
