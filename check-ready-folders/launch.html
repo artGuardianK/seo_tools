@@ -71,7 +71,7 @@ details.about .sub{margin:6px 0 14px}
 </head>
 <body>
 <main>
-<nav class="nav"><a href="/">Перевірка ТЗ</a><a href="/sub">Аудит підпапок</a><a href="/rank">Ранжування</a><a href="/links">Посилання</a><a href="/launch" class="on">Перевірка запуску</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
+<nav class="nav"><a href="/">Перевірка папок</a><a href="/sub">Аудит підпапок</a><a href="/rank">Ранжування</a><a href="/links">Посилання</a><a href="/launch" class="on">Перевірка запуску</a><button class="q" type="button" onclick="quitApp()" title="Зупинити програму">⏻ Вимкнути</button></nav>
 <h1>Перевірка запуску</h1>
 <details class="about" id="about" open><summary>Що перевіряється</summary>
 <p class="sub">Кожен рядок таблиці ТЗ — одна сторінка (<b>Domain</b> + <b>URL</b>). Перевіряється: HTTP 200 без редіректу та Indexable (noindex, robots.txt, canonical на себе); <b>Title</b>, <b>Description</b> і <b>H1</b> — точно як у ТЗ; <b>html lang</b> і <b>hreflang</b> на саму себе за колонкою «lang/alternate hreflang»; URL у мікророзмітці (JSON-LD, microdata) — на цьому домені й https; <b>priceCurrency</b>. Додатково (WARN): кнопки з «Link на кнопки», пункт меню на головній, дисклеймери header/footer. Перед запуском увімкніть VPN, якщо він потрібен.</p></details>
