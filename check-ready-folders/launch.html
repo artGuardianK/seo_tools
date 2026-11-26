@@ -110,6 +110,13 @@ details.about .sub{margin:6px 0 14px}
 </div>
 </main>
 <script>
+function jobKey(){return 'lastJob:'+location.pathname+(location.pathname.startsWith('/sub')?':'+mode:'')}
+function saveJob(id){try{localStorage.setItem(jobKey(),id)}catch(e){}}
+async function restoreJob(api,show){let id;try{id=localStorage.getItem(jobKey())}catch(e){}
+  if(!id)return;try{const r=await fetch(api+'?id='+id);if(!r.ok){try{localStorage.removeItem(jobKey())}catch(e){};return}
+  const j=await r.json();if(j.state!=='done'||!j.results)return;
+  jobId=id;results=j.results;window.__restoring=true;show();window.__restoring=false}catch(e){}}
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let rows=[],results=[],jobId=null,filter='ALL';
@@ -143,14 +150,14 @@ $('run').onclick=async()=>{const sel=picked();if(!sel.length)return;
     for(;;){await new Promise(r=>setTimeout(r,700));const j=await (await fetch('/api/launch/job?id='+jobId)).json();
       if(j.state==='error')throw new Error(j.error);
       if(j.total){$('bar').style.width=Math.min(100,100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
-      if(j.state==='done'){results=j.results;break}}
+      if(j.state==='done'){results=j.results;saveJob(jobId);break}}
     show()}catch(e){$('err').textContent=e.message}
   $('prog').hidden=true;$('run').disabled=false};
 
 function show(){$('res-card').hidden=false;$('dl').href='/api/launch/report?id='+jobId;filter='ALL';
   const c={OK:0,WARN:0,FAIL:0};results.forEach(x=>c[x.level]++);
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
-  draw();$('res-card').scrollIntoView({behavior:'smooth'})}
+  draw();if(!window.__restoring)$('res-card').scrollIntoView({behavior:'smooth'})}
 function shown(){const q=$('search').value.trim().toLowerCase();return results.filter(x=>(filter==='ALL'||x.level===filter)&&(!q||(x.t.url+' '+x.t.task).toLowerCase().includes(q)))}
 function draw(){document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
   const vis=new Set(shown());
@@ -173,6 +180,8 @@ $('about').addEventListener('toggle',()=>{try{localStorage.setItem('launchAbout'
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
   try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
   document.body.innerHTML='<main><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+
+restoreJob('/api/launch/job',show);
 </script>
 </body>
 </html>

@@ -150,6 +150,13 @@ tr.grp>td:nth-child(3){box-shadow:inset 3px 0 0 #a855f7;padding-left:10px}
 </div>
 </main>
 <script>
+function jobKey(){return 'lastJob:'+location.pathname+(location.pathname.startsWith('/sub')?':'+mode:'')}
+function saveJob(id){try{localStorage.setItem(jobKey(),id)}catch(e){}}
+async function restoreJob(api,show){let id;try{id=localStorage.getItem(jobKey())}catch(e){}
+  if(!id)return;try{const r=await fetch(api+'?id='+id);if(!r.ok){try{localStorage.removeItem(jobKey())}catch(e){};return}
+  const j=await r.json();if(j.state!=='done'||!j.results)return;
+  jobId=id;results=j.results;window.__restoring=true;show();window.__restoring=false}catch(e){}}
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let results=[],jobId=null,filter='ALL',tfilter='ALL',mode='sub';
@@ -166,6 +173,8 @@ function setMode(m){
   $('preview').textContent=mode==='pages'?'Показати список':'Показати, що залишиться';
   $('txt').placeholder=mode==='pages'?'https://bassbet2.es/\nhttps://betscore-greece.com/\nhttps://betscore-greece.com/el-gr1/':'https://44-aces-gb.com/\nhttps://44-aces-gb.com/en-gb/\nhttps://44-aces-gb.com/en-gb/bonus/\nhttps://44-aces-gb.com/about/\npiperspin-gr.com';
   results=[];$('res-card').hidden=true;$('pv').innerHTML='';$('err').textContent='';tfilter='ALL';filter='ALL';
+  try{const tx=localStorage.getItem('txt:'+mode);if(tx!==null)$('txt').value=tx;else $('txt').value=''}catch(e){}
+  restoreJob('/api/sub/job',showResults);
   try{localStorage.setItem('subMode',mode)}catch(e){}
   if(location.hash!=='#'+mode)history.replaceState(null,'','#'+mode);}
 
@@ -204,7 +213,7 @@ $('run').onclick=async()=>{
       const j=await (await fetch('/api/sub/job?id='+jobId)).json();
       if(j.state==='error')throw new Error(j.error);
       if(j.total){$('bar').style.width=Math.min(100,100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
-      if(j.state==='done'){results=j.results;break}}
+      if(j.state==='done'){results=j.results;saveJob(jobId);break}}
     showResults();
   }catch(e){$('err').textContent=e.message}
   $('prog').hidden=true;$('run').disabled=$('preview').disabled=false};
@@ -215,7 +224,7 @@ function showResults(){
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
 
   filter='ALL';tfilter='ALL';document.querySelectorAll('.tchip').forEach(b=>b.classList.toggle('on',b.dataset.t==='ALL'));
-  draw();$('res-card').scrollIntoView({behavior:'smooth'});}
+  draw();if(!window.__restoring)$('res-card').scrollIntoView({behavior:'smooth'});}
 
 function passQ(x){const q=$('search').value.trim().toLowerCase();return !q||(x.domain+'/'+x.folder+' '+(x.url||'')+' '+(x.glue||[]).map(g=>g.donor).join(' ')+' '+(x.out||[]).map(o=>o.to).join(' ')).toLowerCase().includes(q)}
 function shown(){return results.filter(x=>(filter==='ALL'||x.level===filter)&&(tfilter==='ALL'||(tfilter==='multi'?x.multi>1:x.type===tfilter))&&passQ(x))}
@@ -318,6 +327,8 @@ $('copy').onclick=async()=>{
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
   try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
   document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+
+$('txt').addEventListener('input',()=>{try{localStorage.setItem('txt:'+mode,$('txt').value)}catch(e){}});
 </script>
 </body>
 </html>

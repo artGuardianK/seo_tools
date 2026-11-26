@@ -138,6 +138,13 @@ details summary{cursor:pointer;color:var(--mut)}
 </div>
 </main>
 <script>
+function jobKey(){return 'lastJob:'+location.pathname+(location.pathname.startsWith('/sub')?':'+mode:'')}
+function saveJob(id){try{localStorage.setItem(jobKey(),id)}catch(e){}}
+async function restoreJob(api,show){let id;try{id=localStorage.getItem(jobKey())}catch(e){}
+  if(!id)return;try{const r=await fetch(api+'?id='+id);if(!r.ok){try{localStorage.removeItem(jobKey())}catch(e){};return}
+  const j=await r.json();if(j.state!=='done'||!j.results)return;
+  jobId=id;results=j.results;window.__restoring=true;show();window.__restoring=false}catch(e){}}
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let queue=[],loaded=[],results=[],jobId=null,filter='ALL',presets={};
@@ -209,7 +216,7 @@ async function run(rows){
       const j=await (await fetch('/api/job?id='+jobId)).json();
       if(j.state==='error')throw new Error(j.error);
       if(j.total){$('bar').style.width=(100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
-      if(j.state==='done'){results=j.results;break}}
+      if(j.state==='done'){results=j.results;saveJob(jobId);break}}
     $('prog').hidden=true;showResults();
   }catch(e){$('err').textContent=e.message;$('prog').hidden=true}
   $('run').disabled=!queue.length;$('rerun').disabled=false;}
@@ -222,7 +229,7 @@ function showResults(){
   $('sum').innerHTML=` <span class="badge OK">OK ${c.OK}</span> <span class="badge WARN">WARN ${c.WARN}</span> <span class="badge FAIL">FAIL ${c.FAIL}</span>`;
   $('rerun').disabled=!(c.WARN+c.FAIL);
   filter='ALL';
-  draw();$('res-card').scrollIntoView({behavior:'smooth'});}
+  draw();if(!window.__restoring)$('res-card').scrollIntoView({behavior:'smooth'});}
 function shownTz(){const q=$('search').value.trim().toLowerCase();
   return results.filter(x=>(filter==='ALL'||x.level===filter)&&(!q||(x.r.domain+x.r.target).toLowerCase().includes(q)))}
 function toast(msg){let t=document.getElementById('toast');
@@ -269,6 +276,8 @@ renderQueue();
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
   try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
   document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+
+restoreJob('/api/job',showResults);
 </script>
 </body>
 </html>

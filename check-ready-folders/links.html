@@ -122,6 +122,13 @@ tr:last-child td{border-bottom:0}
 </div>
 
 <script>
+function jobKey(){return 'lastJob:'+location.pathname+(location.pathname.startsWith('/sub')?':'+mode:'')}
+function saveJob(id){try{localStorage.setItem(jobKey(),id)}catch(e){}}
+async function restoreJob(api,show){let id;try{id=localStorage.getItem(jobKey())}catch(e){}
+  if(!id)return;try{const r=await fetch(api+'?id='+id);if(!r.ok){try{localStorage.removeItem(jobKey())}catch(e){};return}
+  const j=await r.json();if(j.state!=='done'||!j.results)return;
+  jobId=id;results=j.results;window.__restoring=true;show();window.__restoring=false}catch(e){}}
+
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const CLS={'Є':'OK','Інший анкор':'WARN','Немає':'FAIL','ERROR':'FAIL'};
@@ -159,7 +166,7 @@ $('run').onclick=async()=>{$('err').textContent='';
       const j=await (await fetch('/api/links/job?id='+jobId)).json();
       if(j.state==='error')throw new Error(j.error);
       if(j.total){$('bar').style.width=Math.min(100,100*j.done/j.total)+'%';$('prog-t').textContent=`${j.done} / ${j.total}`}
-      if(j.state==='done'){results=j.results;break}}
+      if(j.state==='done'){results=j.results;saveJob(jobId);break}}
     showResults();
   }catch(e){$('err').textContent=e.message}
   $('prog').hidden=true;$('run').disabled=false};
@@ -169,7 +176,7 @@ function showResults(){
   const c={'Є':0,'Інший анкор':0,'Немає':0,'ERROR':0};results.forEach(x=>{if(c[x.status]!==undefined)c[x.status]++});
   $('sum').innerHTML=`<span class="badge OK">Є ${c['Є']}</span> <span class="badge WARN">Інший анкор ${c['Інший анкор']}</span> <span class="badge FAIL">Немає ${c['Немає']}</span> <span class="badge FAIL">ERROR ${c['ERROR']}</span>`;
   filter='ALL';document.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.f==='ALL'));
-  draw();$('res-card').scrollIntoView({behavior:'smooth'})}
+  draw();if(!window.__restoring)$('res-card').scrollIntoView({behavior:'smooth'})}
 
 document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{
   filter=b.dataset.f;document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x===b));draw()});
@@ -190,6 +197,8 @@ function draw(){
 async function quitApp(){if(!confirm('Вимкнути програму? Для нового запуску відкрийте її знову.'))return;
   try{await fetch('/api/quit',{method:'POST',body:'{}'})}catch(e){}
   document.body.innerHTML='<main style="max-width:1180px;margin:0 auto;padding:20px 16px"><h1>Програму вимкнено</h1><p>Цю вкладку можна закрити.</p></main>'}
+
+restoreJob('/api/links/job',showResults);
 </script>
 </main>
 </body>
