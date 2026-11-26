@@ -380,6 +380,35 @@ def parse_html(html):
 _GENERIC = set("""casino casinos kasino kaszino kaszinó kasyno cazino casinò καζίνο καζινο казино online onlajn
 official oficial officiel offiziell ufficiale oficjalna hivatalos επίσημο site website sitio web login
 app bonus bonuses bono bonos review greece uk gb""".split())
+_LOCAL_GEO = """españa espana ελλάδα ελλαδα hellas australia deutschland österreich osterreich schweiz italia
+magyarország magyarorszag polska česko cesko slovensko hrvatska românia romania portugal brasil canada ireland
+newzealand nz au de es gr it pt pl hu cz hr ro uk gb us en el ελλάδας greece germany spain italy hungary poland
+austria czech croatia online casino kazino kasyno slots spielothek spielbank""".split()
+
+
+def _title_stop():
+    return set(filter(None, (_nk(w) for w in list(_GENERIC) + list(_COUNTRY_WORDS) + _LOCAL_GEO)))
+
+
+def title_brand(text):
+    """Бренд із самого title/H1 (для дропів, де домен не схожий на бренд):
+    перший шматок до розділювача (▷ | – ✅ …) без службових слів і назв країн. «SpinBet Casino Deutschland ▷ …» -> SpinBet."""
+    stop = _title_stop()
+    head = re.match(r"[\w'’&.\- ]+", (text or "").strip(), re.UNICODE)
+    words = re.findall(r"[\w'’&.+]+", head.group(0) if head else "", re.UNICODE)
+    out = []
+    for w in words:
+        if _nk(w) in stop or not _nk(w):
+            if out:
+                break                      # бренд закінчився на першому службовому слові
+            continue                       # службові слова на початку («Καζίνο PiperSpin») пропускаємо
+        out.append(w)
+        if len(out) == 3:
+            break
+    b = " ".join(out).strip(".'’-")
+    return b if len(_nk(b)) >= 3 else ""
+
+
 _SEP_RE = re.compile(r"\s+[|\-\u2013\u2014:\u00b7\u2022/]\s+|\s*[|\u00b7\u2022]\s*")
 
 
@@ -424,7 +453,16 @@ def brand_from_page(host, page):
         if best:
             name = [w for w in words[best[2]:best[3] + 1] if _nk(w) not in _GENERIC]
             if name:
-                return " ".join(name).strip(".'’"), src
+                b = " ".join(name).strip(".'’")
+                base = re.sub(r"\d{1,2}$", "", b)          # WomBet4 -> WomBet, якщо «WomBet» теж є в title
+                if base != b and len(_nk(base)) >= 3 and any(_nk(w) == _nk(base) for w in words):
+                    b = base
+                return b, src
+    # збігу з доменом немає (дроп): бренд — з самого title, далі H1
+    for src, t in texts[:2]:
+        b = title_brand(t)
+        if b:
+            return b, src
     return brand_of(host), "домен"
 
 
